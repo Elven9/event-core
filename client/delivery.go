@@ -1,0 +1,424 @@
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/durationpb"
+
+	eventcorev1 "github.com/Elven9/event-core/gen/go/eventcore/v1"
+	"github.com/Elven9/event-core/internal/bus"
+)
+
+// maxReasonBytes is the longest JobFailed.reason.
+const maxReasonBytes = 1024
+
+// deliveryBackoff is the redelivery delay after a plain Fail, indexed
+// by attempt - 1; later attempts use the last value.
+var deliveryBackoff = []time.Duration{
+	time.Second,
+	5 * time.Second,
+	30 * time.Second,
+	2 * time.Minute,
+	10 * time.Minute,
+}
+
+// Causes of a canceled delivery context, see context.Cause. The expiry
+// causes wrap ErrExpired.
+var (
+	errDeliveryMaxRunTime = fmt.Errorf("%w: max run time exceeded", ErrExpired)
+	errDeliveryHeartbeat  = fmt.Errorf("%w: heartbeats failed for longer than the ack wait", ErrExpired)
+	errDeliveryShutdown   = fmt.Errorf("%w: shutdown grace passed", ErrExpired)
+	errDeliveryFinished   = errors.New("client: delivery finished")
+)
+
+// maxRunTimeReason is the JobFailed reason when MaxRunTime passes.
+const maxRunTimeReason = "max run time exceeded"
+
+// Job is a job as handed to a worker.
+type Job[T proto.Message] struct {
+	ID, Kind   string
+	Attempt    uint32 // 1-based
+	CreatedAt  time.Time
+	Attributes map[string]string
+	Payload    T
+}
+
+type deliveryState int
+
+const (
+	deliveryActive   deliveryState = iota
+	deliveryFinished               // Done or Fail took it
+	deliveryExpired                // its context was canceled first
+)
+
+// Delivery is one attempt of a job. Finish it with exactly one call to
+// Done or Fail; its methods are safe for concurrent use.
+type Delivery[T proto.Message] struct {
+	Job Job[T]
+
+	sub *subscription
+	msg jetstream.Msg
+	log *slog.Logger
+
+	ctx         context.Context
+	cancel      context.CancelCauseFunc
+	stopTimeout context.CancelFunc
+	stop        chan struct{} // closed when the delivery leaves deliveryActive
+
+	mu           sync.Mutex
+	state        deliveryState
+	handedOverAt time.Time
+
+	slotOnce sync.Once
+}
+
+func newDelivery[T proto.Message](s *subscription, msg jetstream.Msg, job *eventcorev1.Job, payload T, attempt uint32, log *slog.Logger) *Delivery[T] {
+	base, cancel := context.WithCancelCause(context.Background())
+	// Not derived from Subscribe's ctx, so shutdown can grant a grace
+	// period.
+	ctx, stopTimeout := context.WithTimeoutCause(base, s.opts.maxRunTime, errDeliveryMaxRunTime)
+	return &Delivery[T]{
+		Job: Job[T]{
+			ID:         job.GetId(),
+			Kind:       s.kind.Kind,
+			Attempt:    attempt,
+			CreatedAt:  subscribeCreatedAt(job.GetCreatedAt()),
+			Attributes: job.GetAttributes(),
+			Payload:    payload,
+		},
+		sub:         s,
+		msg:         msg,
+		log:         log.With("job_id", job.GetId(), "attempt", attempt),
+		ctx:         ctx,
+		cancel:      cancel,
+		stopTimeout: stopTimeout,
+		stop:        make(chan struct{}),
+	}
+}
+
+// Context returns the delivery's context. It is canceled when Done or
+// Fail is called, when MaxRunTime passes, when heartbeats fail for
+// longer than the consumer's ack wait, or when the shutdown grace
+// passes; context.Cause tells which.
+func (d *Delivery[T]) Context() context.Context { return d.ctx }
+
+// Done records the job as completed with the given results and acks it.
+// If JobCompleted can't be published, the job is given back for another
+// attempt and Done returns ErrNotRecorded. It returns ErrExpired when
+// the context was already canceled and ErrAlreadyFinished on a second
+// call.
+func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
+	if err := d.begin(); err != nil {
+		return err
+	}
+	defer d.finish()
+
+	ctx, cancel := context.WithTimeout(context.Background(), pushAckTimeout)
+	defer cancel()
+	_, err := bus.Publish(ctx, d.sub.conn.nc, d.sub.conn.js, d.sub.conn.cfg.Name, &eventcorev1.JobCompleted{
+		JobId:      d.Job.ID,
+		Kind:       d.Job.Kind,
+		Attempt:    d.Job.Attempt,
+		WorkerId:   d.sub.opts.workerID,
+		Duration:   durationpb.New(d.runDuration()),
+		Results:    results,
+		Attributes: d.Job.Attributes,
+	}, "")
+	if err != nil {
+		if nakErr := d.msg.Nak(); nakErr != nil {
+			d.log.Warn("client: done: nak after failed JobCompleted", "error", nakErr)
+		}
+		return fmt.Errorf("%w: job %s: %w", ErrNotRecorded, d.Job.ID, err)
+	}
+	if err := d.msg.DoubleAck(ctx); err != nil {
+		return fmt.Errorf("client: done job %s: ack: %w", d.Job.ID, err)
+	}
+	return nil
+}
+
+// Fail records the attempt as failed. The job is retried after a
+// backoff (1s, 5s, 30s, 2m, then 10m by attempt) or after the delay
+// given with Retry, unless err is marked with Permanent or no attempts
+// are left; then it is terminated. Fail(nil) returns ErrNilError and
+// leaves the delivery unfinished. It returns ErrExpired when the
+// context was already canceled and ErrAlreadyFinished on a second call.
+func (d *Delivery[T]) Fail(err error) error {
+	if err == nil {
+		// Checked after the state, so a finished delivery still reports
+		// that first.
+		if stateErr := d.check(); stateErr != nil {
+			return stateErr
+		}
+		return ErrNilError
+	}
+	if beginErr := d.begin(); beginErr != nil {
+		return beginErr
+	}
+	defer d.finish()
+
+	var perm *permanentError
+	willRetry := !errors.As(err, &perm) && d.sub.attemptsLeft(d.Job.Attempt)
+	delay := deliveryBackoffFor(d.Job.Attempt)
+	var retry *retryError
+	if errors.As(err, &retry) {
+		delay = retry.after
+	}
+	if actErr := d.recordFailure(err.Error(), willRetry, delay); actErr != nil {
+		return fmt.Errorf("client: fail job %s: %w", d.Job.ID, actErr)
+	}
+	return nil
+}
+
+// recordFailure publishes JobFailed (best effort) and naks with delay
+// or terminates the message.
+func (d *Delivery[T]) recordFailure(reason string, willRetry bool, delay time.Duration) error {
+	d.sub.publishJobFailed(&eventcorev1.JobFailed{
+		JobId:      d.Job.ID,
+		Kind:       d.Job.Kind,
+		Attempt:    d.Job.Attempt,
+		WorkerId:   d.sub.opts.workerID,
+		Duration:   durationpb.New(d.runDuration()),
+		Reason:     truncateReason(reason),
+		WillRetry:  willRetry,
+		Attributes: d.Job.Attributes,
+	}, d.log)
+	if willRetry {
+		return d.msg.NakWithDelay(delay)
+	}
+	return d.msg.Term()
+}
+
+// check returns the error for a Done or Fail call in the current state,
+// or nil when the delivery is still active.
+func (d *Delivery[T]) check() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.checkLocked()
+}
+
+func (d *Delivery[T]) checkLocked() error {
+	switch d.state {
+	case deliveryFinished:
+		return ErrAlreadyFinished
+	case deliveryExpired:
+		// A call after expiry still frees the delivery's slot: the
+		// worker is done with it.
+		d.releaseSlot()
+		return context.Cause(d.ctx)
+	}
+	return nil
+}
+
+// begin moves an active delivery to deliveryFinished, stopping its
+// heartbeat, or returns why it can't.
+func (d *Delivery[T]) begin() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.checkLocked(); err != nil {
+		return err
+	}
+	d.state = deliveryFinished
+	close(d.stop)
+	return nil
+}
+
+// finish cancels the context and frees the slot after Done or Fail.
+func (d *Delivery[T]) finish() {
+	d.cancel(errDeliveryFinished)
+	d.stopTimeout()
+	d.releaseSlot()
+}
+
+// settle moves an active delivery to state and reports whether it did.
+func (d *Delivery[T]) settle(state deliveryState) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.state != deliveryActive {
+		return false
+	}
+	d.state = state
+	close(d.stop)
+	return true
+}
+
+func (d *Delivery[T]) releaseSlot() {
+	d.slotOnce.Do(func() { <-d.sub.slots })
+}
+
+func (d *Delivery[T]) markHandedOver() {
+	d.mu.Lock()
+	d.handedOverAt = time.Now()
+	d.mu.Unlock()
+}
+
+// runDuration is the time since the job was handed over, or 0 if it
+// wasn't.
+func (d *Delivery[T]) runDuration() time.Duration {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.handedOverAt.IsZero() {
+		return 0
+	}
+	return time.Since(d.handedOverAt)
+}
+
+// abandon gives back a delivery nobody received because Subscribe's
+// ctx was canceled.
+func (d *Delivery[T]) abandon() {
+	if d.settle(deliveryFinished) {
+		if err := d.msg.Nak(); err != nil {
+			d.log.Warn("client: subscribe: nak on shutdown", "error", err)
+		}
+		d.cancel(errDeliveryFinished)
+		d.stopTimeout()
+	}
+	d.releaseSlot()
+}
+
+// start runs the delivery's supervisor: heartbeats, MaxRunTime and the
+// shutdown grace.
+func (d *Delivery[T]) start() {
+	go d.supervise()
+}
+
+func (d *Delivery[T]) supervise() {
+	ackWait := d.sub.ackWait
+	heartbeat := time.NewTicker(max(ackWait/3, time.Millisecond))
+	defer heartbeat.Stop()
+	lastBeat := time.Now()
+	shutdown := d.sub.ctx.Done()
+	var grace <-chan time.Time
+	for {
+		select {
+		case <-d.stop:
+			return
+		case <-d.ctx.Done():
+			// Only the MaxRunTime timeout cancels an active delivery
+			// without settling it first.
+			d.expireMaxRunTime()
+			return
+		case <-heartbeat.C:
+			if d.beat() {
+				lastBeat = time.Now()
+			} else if time.Since(lastBeat) > ackWait {
+				d.expireHeartbeat()
+				return
+			}
+		case <-shutdown:
+			shutdown = nil
+			timer := time.NewTimer(d.sub.opts.shutdownGrace)
+			defer timer.Stop()
+			grace = timer.C
+		case <-grace:
+			d.expireShutdown()
+			return
+		}
+	}
+}
+
+// beat sends one in-progress ack and reports whether it likely reached
+// the server. A publish while disconnected is only buffered, so it
+// counts as failed.
+func (d *Delivery[T]) beat() bool {
+	if !d.sub.conn.nc.IsConnected() {
+		return false
+	}
+	return d.msg.InProgress() == nil
+}
+
+func (d *Delivery[T]) expireMaxRunTime() {
+	if !d.settle(deliveryExpired) {
+		return
+	}
+	d.log.Warn("client: delivery exceeded max run time", "max_run_time", d.sub.opts.maxRunTime)
+	willRetry := d.sub.attemptsLeft(d.Job.Attempt)
+	if err := d.recordFailure(maxRunTimeReason, willRetry, deliveryBackoffFor(d.Job.Attempt)); err != nil {
+		d.log.Warn("client: settle message after max run time", "error", err)
+	}
+	d.cancel(errDeliveryMaxRunTime)
+}
+
+func (d *Delivery[T]) expireHeartbeat() {
+	if !d.settle(deliveryExpired) {
+		return
+	}
+	// No event and no message action: the server may already have
+	// redelivered the message elsewhere.
+	d.log.Warn("client: delivery heartbeats failed for longer than the ack wait", "ack_wait", d.sub.ackWait)
+	d.cancel(errDeliveryHeartbeat)
+	d.stopTimeout()
+}
+
+func (d *Delivery[T]) expireShutdown() {
+	if !d.settle(deliveryExpired) {
+		return
+	}
+	d.log.Warn("client: delivery unfinished after shutdown grace", "shutdown_grace", d.sub.opts.shutdownGrace)
+	if err := d.msg.Nak(); err != nil {
+		d.log.Warn("client: nak after shutdown grace", "error", err)
+	}
+	d.cancel(errDeliveryShutdown)
+	d.stopTimeout()
+}
+
+// deliveryBackoffFor returns the redelivery delay after a failed
+// attempt (1-based).
+func deliveryBackoffFor(attempt uint32) time.Duration {
+	i := min(int(max(attempt, 1))-1, len(deliveryBackoff)-1)
+	return deliveryBackoff[i]
+}
+
+// truncateReason makes s a valid JobFailed reason: valid UTF-8 and at
+// most maxReasonBytes, cut at a rune boundary.
+func truncateReason(s string) string {
+	s = strings.ToValidUTF8(s, "\uFFFD")
+	if len(s) <= maxReasonBytes {
+		return s
+	}
+	cut := maxReasonBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// Retry marks err so that Fail retries the job after the given delay
+// instead of the default backoff, if attempts are left. The result
+// unwraps to err and has its message. Retry(nil, d) returns nil.
+func Retry(err error, after time.Duration) error {
+	if err == nil {
+		return nil
+	}
+	return &retryError{err: err, after: after}
+}
+
+// Permanent marks err so that Fail never retries the job. The result
+// unwraps to err and has its message. Permanent(nil) returns nil.
+func Permanent(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &permanentError{err: err}
+}
+
+type retryError struct {
+	err   error
+	after time.Duration
+}
+
+func (e *retryError) Error() string { return e.err.Error() }
+func (e *retryError) Unwrap() error { return e.err }
+
+type permanentError struct{ err error }
+
+func (e *permanentError) Error() string { return e.err.Error() }
+func (e *permanentError) Unwrap() error { return e.err }
