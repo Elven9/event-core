@@ -1,0 +1,28 @@
+# Changelog
+
+## 0.1.0 (2026-12-26)
+
+
+### Features
+
+* **bus:** route, label and publish proto events ([5710547](https://github.com/Elven9/event-core/commit/5710547faf3cef4825e662164b2e1796ce1b3d49))
+* **client:** add Connect, Close and Push with the public errors ([0fd4dfb](https://github.com/Elven9/event-core/commit/0fd4dfb974cf4c778d865cf0819e808407de4568))
+* **client:** add Subscribe with deliveries finished by Done or Fail ([448430d](https://github.com/Elven9/event-core/commit/448430d3c3dde0f7a6bc939033d84b205cefefff))
+* **client:** add Watch to stream job lifecycle events ([b3812df](https://github.com/Elven9/event-core/commit/b3812df2b16721cb0fecec03616dfb831cd0fcf9))
+* **deploy:** add docker compose for a single NATS JetStream node ([90b3cb6](https://github.com/Elven9/event-core/commit/90b3cb631d1827130ed2ef6dcac8d440a56d808a))
+* **exporter:** add the exporter command with flags and env ([d050e47](https://github.com/Elven9/event-core/commit/d050e4729b949346a3b4752a93d591df07e5f5e9))
+* **exporter:** count NATS event traffic as Prometheus metrics ([3ebd743](https://github.com/Elven9/event-core/commit/3ebd743bc6a3c5569d78e8cb097c4ba8a71cd184))
+* **provision:** add the provision CLI ([3243750](https://github.com/Elven9/event-core/commit/3243750a8be936d6db83671fc52cf26613d43dc1))
+* **schema:** add event and job protos with generated Go code ([a5bdf1a](https://github.com/Elven9/event-core/commit/a5bdf1a696ffe95c2083cb69413305989ae4f68c))
+* **testkit:** add WithoutTopology and WithoutJetStream options ([3600a9f](https://github.com/Elven9/event-core/commit/3600a9f70609dca1e3a5e14c9f87699ebe4ab47c))
+* **testkit:** provision the topology in RunServer by default ([0d9d5a3](https://github.com/Elven9/event-core/commit/0d9d5a362f591c5aba9263fcc9b32fcb74a7d8f0))
+* **testkit:** restart the embedded server on the same port and store ([ba600d5](https://github.com/Elven9/event-core/commit/ba600d552baae77661a9a9d9a8a1292029ff96d6))
+* **testkit:** start an embedded nats-server for tests ([eeea98c](https://github.com/Elven9/event-core/commit/eeea98c9c01e1d841cb502ab6bb0726a231e2d1f))
+* **topology:** apply streams and consumers with dry run ([6a04c75](https://github.com/Elven9/event-core/commit/6a04c750c8bdf2c86fee73021bd034010fcc2796))
+* **topology:** define streams and consumers and validate routes ([8a1700e](https://github.com/Elven9/event-core/commit/8a1700e496262679f2a3ffc00c49eaa9e995a98e))
+
+
+### Bug Fixes
+
+* **exporter:** skip JetStream consumer deliveries on &gt; ([182e7bf](https://github.com/Elven9/event-core/commit/182e7bf119b3c1b7725f4c369f792fd5fe7bb9f3))
+* **provision:** exit 0 when asked for --help ([1c4f6e3](https://github.com/Elven9/event-core/commit/1c4f6e3c3278e3740aa27d7c9905056f5e048b44))
