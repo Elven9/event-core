@@ -204,6 +204,22 @@ func TestInternalSubjectsAreNotCounted(t *testing.T) {
 	}
 }
 
+func TestJetStreamConsumerDeliveryIsNotCountedAgain(t *testing.T) {
+	t.Parallel()
+	e := newExporter()
+	m := eventMsg(t, "job.started.echo", "worker", &eventcorev1.JobStarted{Kind: "echo"}, time.Now())
+	m.Reply = "$JS.ACK.JOB_EVENTS.watcher.1.7.7.1700000000000000000.0"
+
+	e.Handle(m)
+
+	if n := seriesCount(t, e.Registry(), "eventcore_events_total"); n != 0 {
+		t.Errorf("events_total has %d series, want none", n)
+	}
+	if n := seriesCount(t, e.Registry(), "eventcore_jobs_total"); n != 0 {
+		t.Errorf("jobs_total has %d series, want none", n)
+	}
+}
+
 func TestUnregisteredTypeIsLabelledUnknown(t *testing.T) {
 	t.Parallel()
 	e := newExporter()
