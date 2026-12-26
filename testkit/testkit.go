@@ -44,7 +44,8 @@ func WithoutJetStream() Option {
 
 // Server is an embedded nats-server running inside the test process.
 type Server struct {
-	srv *server.Server
+	opts *server.Options // as started first; Restart reuses them
+	srv  *server.Server
 }
 
 // RunServer starts an embedded nats-server with JetStream on 127.0.0.1
@@ -68,7 +69,7 @@ func RunServer(t testing.TB, opts ...Option) *Server {
 		sopts.JetStream = true
 		sopts.StoreDir = t.TempDir()
 	}
-	s := &Server{srv: start(t, sopts)}
+	s := &Server{opts: sopts, srv: start(t, sopts.Clone())}
 	t.Cleanup(func() {
 		s.srv.Shutdown()
 		s.srv.WaitForShutdown()
@@ -91,6 +92,20 @@ func provision(t testing.TB, s *Server) {
 // URL returns the client URL of the server, nats://127.0.0.1:<port>.
 func (s *Server) URL() string {
 	return "nats://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port()))
+}
+
+// Restart stops the server and starts it again on the same port with
+// the same JetStream store dir, so stored data survives.
+func (s *Server) Restart(t testing.TB) {
+	t.Helper()
+
+	port := s.port()
+	s.srv.Shutdown()
+	s.srv.WaitForShutdown()
+
+	opts := s.opts.Clone()
+	opts.Port = port
+	s.srv = start(t, opts)
 }
 
 // port returns the port the server actually listens on.
