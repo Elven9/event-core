@@ -1,0 +1,123 @@
+package testkit_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/Elven9/event-core/testkit"
+)
+
+func connect(t *testing.T, url string) *nats.Conn {
+	t.Helper()
+	nc, err := nats.Connect(url)
+	if err != nil {
+		t.Fatalf("connect to %s: %v", url, err)
+	}
+	t.Cleanup(nc.Close)
+	return nc
+}
+
+func TestRunServerAcceptsPublishAndSubscribe(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	nc := connect(t, srv.URL())
+
+	sub, err := nc.SubscribeSync("testkit.ping")
+	if err != nil {
+		t.Fatalf("subscribe: %v", err)
+	}
+	if err := nc.Publish("testkit.ping", []byte("hello")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	msg, err := sub.NextMsg(5 * time.Second)
+	if err != nil {
+		t.Fatalf("next message: %v", err)
+	}
+	if got := string(msg.Data); got != "hello" {
+		t.Errorf("message data = %q, want %q", got, "hello")
+	}
+}
+
+func TestRunServerURLPointsAtLoopback(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+
+	const prefix = "nats://127.0.0.1:"
+	if url := srv.URL(); len(url) <= len(prefix) || url[:len(prefix)] != prefix {
+		t.Errorf("URL() = %q, want prefix %q and a port", url, prefix)
+	}
+}
+
+func TestWithoutJetStreamServerRejectsJetStreamCalls(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutJetStream())
+	nc := connect(t, srv.URL())
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatalf("jetstream handle: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := js.AccountInfo(ctx); err == nil {
+		t.Fatal("AccountInfo succeeded, want an error from a server without JetStream")
+	}
+}
+
+func TestRestartKeepsJetStreamMessages(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	url := srv.URL()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	js, err := jetstream.New(connect(t, url))
+	if err != nil {
+		t.Fatalf("jetstream handle: %v", err)
+	}
+	if _, err := js.CreateStream(ctx, jetstream.StreamConfig{
+		Name:     "SCRATCH",
+		Subjects: []string{"scratch.>"},
+		Storage:  jetstream.FileStorage,
+	}); err != nil {
+		t.Fatalf("create stream: %v", err)
+	}
+	if _, err := js.Publish(ctx, "scratch.a", []byte("kept")); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+
+	srv.Restart(t)
+
+	js, err = jetstream.New(connect(t, url))
+	if err != nil {
+		t.Fatalf("jetstream handle after restart: %v", err)
+	}
+	stream, err := js.Stream(ctx, "SCRATCH")
+	if err != nil {
+		t.Fatalf("stream after restart: %v", err)
+	}
+	msg, err := stream.GetMsg(ctx, 1)
+	if err != nil {
+		t.Fatalf("get message after restart: %v", err)
+	}
+	if got := string(msg.Data); got != "kept" {
+		t.Errorf("message data after restart = %q, want %q", got, "kept")
+	}
+}
+
+func TestRestartKeepsURL(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	url := srv.URL()
+
+	srv.Restart(t)
+
+	if got := srv.URL(); got != url {
+		t.Errorf("URL after restart = %q, want %q", got, url)
+	}
+	connect(t, url)
+}
