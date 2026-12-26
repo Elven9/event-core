@@ -6,17 +6,26 @@
 package testkit
 
 import (
+	"context"
 	"net"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats-server/v2/server"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+
+	"github.com/Elven9/event-core/internal/topology"
 )
 
 // readyTimeout is how long RunServer waits for the server to accept
 // connections before failing the test.
 const readyTimeout = 5 * time.Second
+
+// provisionTimeout bounds connecting to the server and applying the
+// topology.
+const provisionTimeout = 10 * time.Second
 
 // config holds the settings changed by Options.
 type config struct {
@@ -81,12 +90,26 @@ func RunServer(t testing.TB, opts ...Option) *Server {
 	return s
 }
 
-// provision creates event-core's streams and consumers on s.
+// provision creates event-core's streams and consumers on s with
+// topology.Apply, the same code cmd/provision runs. It provisions the
+// job kinds registered in the test binary.
 func provision(t testing.TB, s *Server) {
 	t.Helper()
-	// provisioning: topology.Apply is wired in by the provision task.
-	// On failure it must call t.Fatalf with a message containing
-	// "provision".
+
+	nc, err := nats.Connect(s.URL())
+	if err != nil {
+		t.Fatalf("testkit: provision: connect: %v", err)
+	}
+	defer nc.Close()
+	js, err := jetstream.New(nc)
+	if err != nil {
+		t.Fatalf("testkit: provision: jetstream: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
+	defer cancel()
+	if _, err := topology.Apply(ctx, js, false); err != nil {
+		t.Fatalf("testkit: provision: %v", err)
+	}
 }
 
 // URL returns the client URL of the server, nats://127.0.0.1:<port>.
