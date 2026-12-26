@@ -279,6 +279,74 @@ func TestWatchWithInvalidOptionReturnsError(t *testing.T) {
 	}
 }
 
+func TestWatchFullChannelDoesNotBlockWorker(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	conn := connect(t, srv)
+	// Nobody reads this channel: after the first event it stays full.
+	events := watch(t, conn, client.WithBuffer(1))
+	const jobs = 5
+	for range jobs {
+		if _, err := client.Push(ctxTimeout(t), conn, echo("hi")); err != nil {
+			t.Fatalf("Push() error = %v", err)
+		}
+	}
+	deliveries, err := client.Subscribe[*eventcoretestv1.EchoJob](t.Context(), conn)
+	if err != nil {
+		t.Fatalf("Subscribe() error = %v", err)
+	}
+
+	finished := make(chan error, jobs)
+	go func() {
+		for range jobs {
+			select {
+			case d := <-deliveries:
+				finished <- d.Done()
+			case <-t.Context().Done():
+				return
+			}
+		}
+	}()
+	for i := range jobs {
+		select {
+		case err := <-finished:
+			if err != nil {
+				t.Fatalf("Done() of job %d error = %v", i, err)
+			}
+		case <-time.After(testTimeout):
+			t.Fatalf("only %d of %d jobs finished after %s", i, jobs, testTimeout)
+		}
+	}
+
+	_, js := rawConn(t, srv)
+	stream, err := js.Stream(ctxTimeout(t), "JOBS")
+	if err != nil {
+		t.Fatalf("get JOBS: %v", err)
+	}
+	if n := streamMsgs(t, stream); n != 0 {
+		t.Errorf("JOBS holds %d messages, want 0 (all acked)", n)
+	}
+	cons, err := js.Consumer(ctxTimeout(t), "JOBS", "worker-echo")
+	if err != nil {
+		t.Fatalf("get consumer worker-echo: %v", err)
+	}
+	info, err := cons.Info(ctxTimeout(t))
+	if err != nil {
+		t.Fatalf("consumer info: %v", err)
+	}
+	if info.NumAckPending != 0 || info.NumPending != 0 {
+		t.Errorf("consumer ack pending/pending = %d/%d, want 0/0", info.NumAckPending, info.NumPending)
+	}
+	// The watch gets its events asynchronously; wait for it to fill up.
+	deadline := time.Now().Add(testTimeout)
+	for len(events) != cap(events) {
+		if time.Now().After(deadline) {
+			t.Fatalf("watch channel holds %d of %d events after %s, want it full", len(events), cap(events), testTimeout)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // connectFastReconnect connects like connect, but reconnects quickly
 // so broker restarts don't slow tests down.
 func connectFastReconnect(t *testing.T, srv *testkit.Server) *client.Conn {

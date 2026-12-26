@@ -143,10 +143,14 @@ func (e *Exporter) Start(nc *nats.Conn) error {
 }
 
 // Handle counts one message. Subjects starting with "$" or "_INBOX."
-// are NATS internals and are skipped.
+// are NATS internals and are skipped. So are JetStream consumer
+// deliveries, recognized by their "$JS.ACK." reply subject: they reach
+// the subscription on > through the consumer's inbox but keep the
+// original subject, and the event was already counted when published.
 func (e *Exporter) Handle(m *nats.Msg) {
 	received := time.Now()
-	if strings.HasPrefix(m.Subject, "$") || strings.HasPrefix(m.Subject, "_INBOX.") {
+	if strings.HasPrefix(m.Subject, "$") || strings.HasPrefix(m.Subject, "_INBOX.") ||
+		strings.HasPrefix(m.Reply, "$JS.ACK.") {
 		return
 	}
 	meta, err := bus.ReadMeta(m)
