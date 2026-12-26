@@ -1,0 +1,22 @@
+# Single NATS instance with JetStream for local development and early
+# environments. No auth (D22): keep the host on a trusted network.
+services:
+  nats:
+    image: nats:2.15.4-alpine3.25
+    command: ["-c", "/etc/nats/nats.conf"]
+    ports:
+      - "0.0.0.0:4222:4222" # clients
+      - "0.0.0.0:8222:8222" # monitoring
+    volumes:
+      - ./nats.conf:/etc/nats/nats.conf:ro
+      - nats-data:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    restart: unless-stopped
+
+volumes:
+  nats-data:
