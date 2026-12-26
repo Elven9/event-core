@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package eventcoretest.v1;
+
+import "eventcore/v1/options.proto";
+
+option go_package = "github.com/Elven9/event-core/internal/gen/go/eventcoretest/v1;eventcoretestv1";
+
+// EchoJob is the test-only job payload used by event-core's own tests.
+message EchoJob {
+  option (eventcore.v1.job) = {kind: "echo"};
+  string text = 1;
+}

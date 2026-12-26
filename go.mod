@@ -1,3 +1,5 @@
 module github.com/Elven9/event-core
 
 go 1.27.5
+
+require google.golang.org/protobuf v1.36.12

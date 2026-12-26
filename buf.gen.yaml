@@ -1,0 +1,7 @@
+version: v2
+plugins:
+  # Installed protoc-gen-go; keep its version equal to google.golang.org/protobuf in go.mod.
+  - local: protoc-gen-go
+    out: .
+    opt:
+      - module=github.com/Elven9/event-core

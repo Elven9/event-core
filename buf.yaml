@@ -1,0 +1,10 @@
+version: v2
+modules:
+  - path: proto
+lint:
+  use:
+    # STANDARD is buf's current name for the DEFAULT lint category.
+    - STANDARD
+breaking:
+  use:
+    - FILE

@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+import "eventcore/v1/common.proto";
+import "eventcore/v1/options.proto";
+import "google/protobuf/duration.proto";
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// Job asks a worker of its kind to run a payload.
+message Job {
+  option (event) = {
+    subject: "job.run.{kind}"
+    stream: "JOBS"
+  };
+  string id = 1; // UUIDv7, also the event ID
+  string kind = 2;
+  string payload_type = 3; // full proto name of the payload message
+  bytes payload = 4; // payload message, proto-encoded
+  google.protobuf.Timestamp created_at = 5;
+  map<string, string> attributes = 6; // e.g. correlation IDs; not used for routing
+}
+
+// JobStarted reports that a worker started an attempt of a job.
+message JobStarted {
+  option (event) = {
+    subject: "job.started.{kind}"
+    stream: "JOB_EVENTS"
+  };
+  string job_id = 1;
+  string kind = 2;
+  uint32 attempt = 3; // 1-based
+  string worker_id = 4;
+  map<string, string> attributes = 5; // copied from Job, for correlation by watchers
+}
+
+// JobCompleted reports that an attempt of a job succeeded.
+message JobCompleted {
+  option (event) = {
+    subject: "job.completed.{kind}"
+    stream: "JOB_EVENTS"
+  };
+  string job_id = 1;
+  string kind = 2;
+  uint32 attempt = 3;
+  string worker_id = 4;
+  google.protobuf.Duration duration = 5; // time from handing the job over to Done
+  repeated ObjectRef results = 6;
+  map<string, string> attributes = 7; // copied from Job
+}
+
+// JobFailed reports that an attempt of a job failed.
+message JobFailed {
+  option (event) = {
+    subject: "job.failed.{kind}"
+    stream: "JOB_EVENTS"
+  };
+  string job_id = 1;
+  string kind = 2;
+  uint32 attempt = 3;
+  string worker_id = 4;
+  google.protobuf.Duration duration = 5;
+  string reason = 6; // error text, at most 1024 bytes
+  bool will_retry = 7;
+  map<string, string> attributes = 8; // copied from Job
+}
