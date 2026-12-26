@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+import "google/protobuf/descriptor.proto";
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// EventOptions routes an event message.
+message EventOptions {
+  // Subject template. Tokens are separated by dots; a token can be a placeholder {field},
+  // where field is a top-level string field of the same message.
+  string subject = 1;
+  // Name of the JetStream stream that stores the event. Empty means plain NATS (not stored).
+  string stream = 2;
+}
+
+// JobOptions names a job payload message's kind.
+message JobOptions {
+  string kind = 1; // unique across all payload messages
+  uint32 max_attempts = 2; // 0 means the default, 5; at most 20
+}
+
+extend google.protobuf.MessageOptions {
+  EventOptions event = 51000;
+  JobOptions job = 51001;
+}

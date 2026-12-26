@@ -1,0 +1,14 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// ObjectRef points to an object in object storage.
+message ObjectRef {
+  string bucket = 1;
+  string key = 2;
+  string etag = 3;
+  int64 size_bytes = 4;
+  string content_type = 5;
+}
