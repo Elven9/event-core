@@ -8,6 +8,7 @@ import (
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
 
+	_ "github.com/Elven9/event-core/internal/gen/go/eventcoretest/v1" // registers the echo kind
 	"github.com/Elven9/event-core/testkit"
 )
 
@@ -120,4 +121,24 @@ func TestRestartKeepsURL(t *testing.T) {
 		t.Errorf("URL after restart = %q, want %q", got, url)
 	}
 	connect(t, url)
+}
+
+func TestRunServerProvisionsStreamsAndConsumers(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	js, err := jetstream.New(connect(t, srv.URL()))
+	if err != nil {
+		t.Fatalf("jetstream handle: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	for _, name := range []string{"JOBS", "JOB_EVENTS"} {
+		if _, err := js.Stream(ctx, name); err != nil {
+			t.Fatalf("stream %s: %v", name, err)
+		}
+	}
+	if _, err := js.Consumer(ctx, "JOBS", "worker-echo"); err != nil {
+		t.Fatalf("consumer worker-echo on JOBS: %v", err)
+	}
 }
