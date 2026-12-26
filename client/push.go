@@ -1,0 +1,89 @@
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/nats-io/nats.go"
+	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	eventcorev1 "github.com/Elven9/event-core/gen/go/eventcore/v1"
+	"github.com/Elven9/event-core/internal/bus"
+)
+
+// pushAckTimeout is the longest Push waits for the JetStream ack.
+const pushAckTimeout = 5 * time.Second
+
+// PushOption changes how Push publishes a job.
+type PushOption func(*pushOptions)
+
+type pushOptions struct {
+	jobID      string
+	attributes map[string]string
+}
+
+// WithJobID sets the job ID instead of a new UUIDv7. Pushing the same ID
+// again within the dedup window (2 min) is accepted, but the job isn't
+// queued twice, so a push can be retried safely.
+func WithJobID(id string) PushOption {
+	return func(o *pushOptions) { o.jobID = id }
+}
+
+// WithAttributes sets the job's attributes, e.g. correlation IDs. They
+// are copied to the job's lifecycle events and aren't used for routing.
+func WithAttributes(a map[string]string) PushOption {
+	return func(o *pushOptions) { o.attributes = a }
+}
+
+// Push publishes a Job carrying payload and returns its ID. The kind
+// comes from the payload's (eventcore.v1.job) option. Push waits at most
+// 5 s, or until the ctx deadline if sooner, for the JetStream ack.
+func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOption) (jobID string, err error) {
+	var o pushOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	kind, err := bus.KindOf(payload)
+	if err != nil {
+		return "", fmt.Errorf("client: push: %w", err)
+	}
+	body, err := proto.Marshal(payload)
+	if err != nil {
+		return "", fmt.Errorf("client: push: encode %s: %w", kind.PayloadType, err)
+	}
+	jobID = o.jobID
+	if jobID == "" {
+		u, err := uuid.NewV7()
+		if err != nil {
+			return "", fmt.Errorf("client: push: new job id: %w", err)
+		}
+		jobID = u.String()
+	}
+	job := &eventcorev1.Job{
+		Id:          jobID,
+		Kind:        kind.Kind,
+		PayloadType: kind.PayloadType,
+		Payload:     body,
+		CreatedAt:   timestamppb.Now(),
+		Attributes:  o.attributes,
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, pushAckTimeout)
+	defer cancel()
+	if _, err := bus.Publish(ctx, c.nc, c.js, c.cfg.Name, job, jobID); err != nil {
+		switch {
+		case errors.Is(err, jetstream.ErrNoStreamResponse):
+			return "", fmt.Errorf("%w: push job %s: %w", ErrNoStream, jobID, err)
+		case errors.Is(err, context.DeadlineExceeded), errors.Is(err, nats.ErrTimeout):
+			return "", fmt.Errorf("%w: push job %s: %w", ErrPublishTimeout, jobID, err)
+		default:
+			return "", fmt.Errorf("client: push job %s: %w", jobID, err)
+		}
+	}
+	return jobID, nil
+}
