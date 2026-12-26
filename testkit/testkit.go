@@ -19,10 +19,28 @@ import (
 const readyTimeout = 5 * time.Second
 
 // config holds the settings changed by Options.
-type config struct{}
+type config struct {
+	withoutTopology  bool
+	withoutJetStream bool
+}
 
 // Option changes how RunServer starts the server.
 type Option func(*config)
+
+// WithoutTopology starts the server without streams and consumers, e.g.
+// to test provisioning itself.
+func WithoutTopology() Option {
+	return func(c *config) { c.withoutTopology = true }
+}
+
+// WithoutJetStream starts the server with JetStream off. It implies
+// WithoutTopology, since streams and consumers need JetStream.
+func WithoutJetStream() Option {
+	return func(c *config) {
+		c.withoutJetStream = true
+		c.withoutTopology = true
+	}
+}
 
 // Server is an embedded nats-server running inside the test process.
 type Server struct {
@@ -31,6 +49,7 @@ type Server struct {
 
 // RunServer starts an embedded nats-server with JetStream on 127.0.0.1
 // and a random free port, and registers its shutdown with t.Cleanup.
+// The JetStream store lives in t.TempDir().
 func RunServer(t testing.TB, opts ...Option) *Server {
 	t.Helper()
 
@@ -40,19 +59,33 @@ func RunServer(t testing.TB, opts ...Option) *Server {
 	}
 
 	sopts := &server.Options{
-		Host:      "127.0.0.1",
-		Port:      server.RANDOM_PORT,
-		NoLog:     true,
-		NoSigs:    true,
-		JetStream: true,
-		StoreDir:  t.TempDir(),
+		Host:   "127.0.0.1",
+		Port:   server.RANDOM_PORT,
+		NoLog:  true,
+		NoSigs: true,
+	}
+	if !cfg.withoutJetStream {
+		sopts.JetStream = true
+		sopts.StoreDir = t.TempDir()
 	}
 	s := &Server{srv: start(t, sopts)}
 	t.Cleanup(func() {
 		s.srv.Shutdown()
 		s.srv.WaitForShutdown()
 	})
+
+	if !cfg.withoutTopology {
+		provision(t, s)
+	}
 	return s
+}
+
+// provision creates event-core's streams and consumers on s.
+func provision(t testing.TB, s *Server) {
+	t.Helper()
+	// provisioning: topology.Apply is wired in by the provision task.
+	// On failure it must call t.Fatalf with a message containing
+	// "provision".
 }
 
 // URL returns the client URL of the server, nats://127.0.0.1:<port>.
