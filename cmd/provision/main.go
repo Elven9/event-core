@@ -51,6 +51,9 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	dryRun := fs.Bool("dry-run", false, "only print the changes")
 	timeout := fs.Duration("timeout", 30*time.Second, "bound for the whole run")
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
 		return exitValidation
 	}
 	if fs.NArg() > 0 {
