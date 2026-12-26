@@ -1,5 +1,6 @@
 # Single NATS instance with JetStream for local development and early
-# environments. No auth (D22): keep the host on a trusted network.
+# environments, plus the provision one-off and the exporter. No auth (D22):
+# keep the host on a trusted network.
 services:
   nats:
     image: nats:2.15.4-alpine3.25
@@ -16,6 +17,31 @@ services:
       timeout: 3s
       retries: 5
       start_period: 5s
+    restart: unless-stopped
+
+  # Creates or updates streams and consumers on every `up` (idempotent).
+  provision:
+    build:
+      context: ..
+      dockerfile: cmd/provision/Dockerfile
+    environment:
+      NATS_URL: nats://nats:4222
+    depends_on:
+      nats:
+        condition: service_healthy
+    restart: "no"
+
+  exporter:
+    build:
+      context: ..
+      dockerfile: cmd/exporter/Dockerfile
+    environment:
+      NATS_URL: nats://nats:4222
+    ports:
+      - "9108:9108" # metrics
+    depends_on:
+      provision:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:
