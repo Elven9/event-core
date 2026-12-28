@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nats-io/nats.go/jetstream"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/Elven9/event-core/client"
@@ -77,7 +78,21 @@ func TestSubscriberOfPoolReceivesOnlyJobsOfThatPool(t *testing.T) {
 	expectNoDelivery(t, defaultCh, 0)
 }
 
-func TestPushWithInvalidPoolReturnsErrInvalidOptionAndPublishesNothing(t *testing.T) {
+func TestPushToUnprovisionedPoolReturnsErrNoConsumerAndPublishesNothing(t *testing.T) {
+	t.Parallel()
+	w := newPoolWorkerEnv(t)
+
+	_, err := client.Push(ctxTimeout(t), w.conn, echo("hi"), client.WithPool("nope"))
+
+	if !errors.Is(err, client.ErrNoConsumer) {
+		t.Fatalf("Push() error = %v, want ErrNoConsumer", err)
+	}
+	if n := streamMsgs(t, w.jobs); n != 0 {
+		t.Fatalf("JOBS holds %d messages, want 0", n)
+	}
+}
+
+func TestPushWithInvalidPoolReturnsErrInvalidOptionWithoutContactingServer(t *testing.T) {
 	t.Parallel()
 	w := newPoolWorkerEnv(t)
 
@@ -86,8 +101,57 @@ func TestPushWithInvalidPoolReturnsErrInvalidOptionAndPublishesNothing(t *testin
 	if !errors.Is(err, client.ErrInvalidOption) {
 		t.Fatalf("Push() error = %v, want ErrInvalidOption", err)
 	}
+	if n := client.ConsumerChecks(w.conn); n != 0 {
+		t.Fatalf("consumer checks = %d, want 0", n)
+	}
 	if n := streamMsgs(t, w.jobs); n != 0 {
 		t.Fatalf("JOBS holds %d messages, want 0", n)
+	}
+}
+
+func TestPushChecksConsumerOncePerPoolAndKindPerConn(t *testing.T) {
+	t.Parallel()
+	w := newPoolWorkerEnv(t)
+
+	for range 2 {
+		w.pushTo(t, "default")
+		w.pushTo(t, testPool)
+		if _, err := client.Push(ctxTimeout(t), w.conn, &eventcoretestv1.EchoOnceJob{Text: "hi"}); err != nil {
+			t.Fatalf("Push() error = %v", err)
+		}
+	}
+
+	if n := client.ConsumerChecks(w.conn); n != 3 {
+		t.Fatalf("consumer checks = %d, want 3 (default/echo, company/echo, default/echo_once)", n)
+	}
+	other := connect(t, w.srv)
+	if _, err := client.Push(ctxTimeout(t), other, echo("hi")); err != nil {
+		t.Fatalf("Push() error = %v", err)
+	}
+	if n := client.ConsumerChecks(other); n != 1 {
+		t.Fatalf("consumer checks of a second Conn = %d, want 1", n)
+	}
+}
+
+func TestPushChecksAgainAfterConsumerWasMissing(t *testing.T) {
+	t.Parallel()
+	w := newPoolWorkerEnv(t)
+	if _, err := client.Push(ctxTimeout(t), w.conn, echo("hi"), client.WithPool("later")); !errors.Is(err, client.ErrNoConsumer) {
+		t.Fatalf("Push() error = %v, want ErrNoConsumer", err)
+	}
+	if _, err := w.js.CreateConsumer(ctxTimeout(t), "JOBS", jetstream.ConsumerConfig{
+		Durable:       "worker-later_echo",
+		FilterSubject: "job.run.later.echo",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+	}); err != nil {
+		t.Fatalf("create consumer: %v", err)
+	}
+
+	if _, err := client.Push(ctxTimeout(t), w.conn, echo("hi"), client.WithPool("later")); err != nil {
+		t.Fatalf("Push() after provisioning error = %v", err)
+	}
+	if n := w.pending(t, "worker-later_echo"); n != 1 {
+		t.Fatalf("worker-later_echo pending = %d, want 1", n)
 	}
 }
 

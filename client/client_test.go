@@ -105,6 +105,7 @@ func TestCloseAfterPushLeavesJobStored(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
 	stream := createJobsStream(t, srv)
+	createEchoConsumer(t, srv)
 	conn, err := client.Connect(ctxTimeout(t), client.Config{URL: srv.URL(), Name: "test"})
 	if err != nil {
 		t.Fatalf("Connect() error = %v", err)
@@ -171,6 +172,42 @@ func createJobsStream(t *testing.T, srv *testkit.Server) jetstream.Stream {
 		t.Fatalf("create stream: %v", err)
 	}
 	return stream
+}
+
+// createEchoConsumer creates the consumer worker-default_echo on JOBS,
+// which Push checks for before publishing.
+func createEchoConsumer(t *testing.T, srv *testkit.Server) {
+	t.Helper()
+	_, js := rawConn(t, srv)
+	_, err := js.CreateConsumer(ctxTimeout(t), "JOBS", jetstream.ConsumerConfig{
+		Durable:       "worker-default_echo",
+		FilterSubject: "job.run.default.echo",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+	})
+	if err != nil {
+		t.Fatalf("create consumer: %v", err)
+	}
+}
+
+// createJobsStreamElsewhere creates a JOBS stream with a
+// worker-default_echo consumer whose subjects are not job.run.>, so
+// Push finds its consumer but no stream stores the job.
+func createJobsStreamElsewhere(t *testing.T, srv *testkit.Server) {
+	t.Helper()
+	_, js := rawConn(t, srv)
+	if _, err := js.CreateStream(ctxTimeout(t), jetstream.StreamConfig{
+		Name:     "JOBS",
+		Subjects: []string{"elsewhere.>"},
+	}); err != nil {
+		t.Fatalf("create stream: %v", err)
+	}
+	if _, err := js.CreateConsumer(ctxTimeout(t), "JOBS", jetstream.ConsumerConfig{
+		Durable:       "worker-default_echo",
+		FilterSubject: "elsewhere.echo",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+	}); err != nil {
+		t.Fatalf("create consumer: %v", err)
+	}
 }
 
 func streamMsgs(t *testing.T, stream jetstream.Stream) uint64 {

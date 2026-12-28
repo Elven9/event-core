@@ -15,6 +15,7 @@ var (
 	ErrNotAJob = bus.ErrNotAJob
 	// ErrNoConsumer means the consumer worker-<pool>_<kind> doesn't
 	// exist; check the pool name or run cmd/provision with the pool.
+	// Push and Subscribe return it.
 	ErrNoConsumer = errors.New("client: consumer does not exist")
 	// ErrNoStream means no stream stores the job's subject. Run
 	// cmd/provision.

@@ -70,9 +70,14 @@ func WithAttributes(a map[string]string) PushOption {
 
 // Push publishes a Job carrying payload to a pool, "default" unless
 // WithPool is given, and returns its ID. The kind comes from the
-// payload's (eventcore.v1.job) option. An invalid pool returns
-// ErrInvalidOption without contacting the server. Push waits at most
-// 5 s, or until the ctx deadline if sooner, for the JetStream ack.
+// payload's (eventcore.v1.job) option.
+//
+// Before publishing, Push checks that the consumer
+// worker-<pool>_<kind> exists and returns ErrNoConsumer if it doesn't;
+// a consumer found once isn't checked again for the Conn's lifetime.
+// An invalid pool returns ErrInvalidOption without contacting the
+// server. Push waits at most 5 s in all, or until the ctx deadline if
+// sooner, for the check and the JetStream ack.
 func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOption) (jobID string, err error) {
 	o := pushOptions{pool: bus.DefaultPool}
 	for _, opt := range opts {
@@ -109,6 +114,12 @@ func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOptio
 
 	ctx, cancel := context.WithTimeout(ctx, pushAckTimeout)
 	defer cancel()
+	if err := c.checkConsumer(ctx, o.pool, kind.Kind); err != nil {
+		if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrStreamNotFound) {
+			return "", fmt.Errorf("%w: push job %s: %w", ErrNoConsumer, jobID, err)
+		}
+		return "", fmt.Errorf("client: push job %s: %w", jobID, err)
+	}
 	if _, err := bus.Publish(ctx, c.nc, c.js, c.cfg.Name, job, jobID); err != nil {
 		switch {
 		case errors.Is(err, jetstream.ErrNoStreamResponse):
@@ -120,4 +131,38 @@ func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOptio
 		}
 	}
 	return jobID, nil
+}
+
+// checkConsumer returns nil when the consumer worker-<pool>_<kind>
+// exists on JOBS. A consumer found is remembered for the Conn's
+// lifetime; a failed check isn't, so the next Push checks again. A
+// missing consumer or stream returns an error wrapping
+// jetstream.ErrConsumerNotFound or jetstream.ErrStreamNotFound.
+//
+// Concurrent first pushes of one pool and kind may each check; that
+// is harmless and keeps the lock off the network call.
+func (c *Conn) checkConsumer(ctx context.Context, pool, kind string) error {
+	key := pool + "/" + kind
+	c.consumersMu.Lock()
+	_, found := c.consumers[key]
+	if !found {
+		c.consumerChecks++
+	}
+	c.consumersMu.Unlock()
+	if found {
+		return nil
+	}
+
+	name := bus.ConsumerName(pool, kind)
+	if _, err := c.js.Consumer(ctx, jobsStream, name); err != nil {
+		return fmt.Errorf("check consumer %s on %s: %w", name, jobsStream, err)
+	}
+
+	c.consumersMu.Lock()
+	defer c.consumersMu.Unlock()
+	if c.consumers == nil {
+		c.consumers = make(map[string]struct{})
+	}
+	c.consumers[key] = struct{}{}
+	return nil
 }
