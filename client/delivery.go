@@ -247,6 +247,13 @@ func (d *Delivery[T]) checkLocked() error {
 		d.releaseSlot()
 		return context.Cause(d.ctx)
 	}
+	if d.ctx.Err() != nil {
+		// MaxRunTime passed but the supervisor hasn't settled the
+		// delivery yet. It still records the failure; the call is too
+		// late all the same.
+		d.releaseSlot()
+		return context.Cause(d.ctx)
+	}
 	return nil
 }
 
