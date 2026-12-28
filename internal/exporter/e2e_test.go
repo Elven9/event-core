@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -95,7 +96,9 @@ func TestExporterCountsJobsFinishedThroughClient(t *testing.T) {
 	var got map[string]float64
 	deadline := time.Now().Add(testTimeout)
 	for {
-		got = scrape(t, metrics.URL)
+		// The job metrics are matched summed over their pools, so this
+		// test holds whichever pool the client puts on lifecycle events.
+		got = sumOverLabel(scrape(t, metrics.URL), "pool")
 		if missing := mismatches(t, got, want); len(missing) == 0 {
 			return
 		} else if time.Now().After(deadline) {
@@ -135,6 +138,25 @@ func scrape(t *testing.T, base string) map[string]float64 {
 		samples[line[:i]] = v
 	}
 	return samples
+}
+
+// sumOverLabel returns samples with the label dropped from every series
+// that has it, summing the series that differ only in that label.
+func sumOverLabel(samples map[string]float64, label string) map[string]float64 {
+	re := regexp.MustCompile(`(,?)` + regexp.QuoteMeta(label) + `="(?:[^"\\]|\\.)*"(,?)`)
+	out := make(map[string]float64, len(samples))
+	for series, v := range samples {
+		series = re.ReplaceAllStringFunc(series, func(m string) string {
+			// Keep one comma only when the label sat between two others.
+			if strings.HasPrefix(m, ",") && strings.HasSuffix(m, ",") {
+				return ","
+			}
+			return ""
+		})
+		series = strings.Replace(series, "{}", "", 1)
+		out[series] += v
+	}
+	return out
 }
 
 // mismatches returns the "series value" lines of want that got doesn't

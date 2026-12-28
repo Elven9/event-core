@@ -233,7 +233,7 @@ func TestUnregisteredTypeIsLabelledUnknown(t *testing.T) {
 	}
 }
 
-func TestJobEventsAreCountedByKindAndOutcome(t *testing.T) {
+func TestJobEventsAreCountedByKindPoolAndOutcome(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name         string
@@ -245,35 +245,35 @@ func TestJobEventsAreCountedByKindAndOutcome(t *testing.T) {
 		{
 			name:         "started",
 			subject:      "job.started.echo",
-			ev:           &eventcorev1.JobStarted{Kind: "echo", Attempt: 1},
+			ev:           &eventcorev1.JobStarted{Kind: "echo", Pool: "company", Attempt: 1},
 			outcome:      "started",
 			wantDuration: -1,
 		},
 		{
 			name:         "completed",
 			subject:      "job.completed.echo",
-			ev:           &eventcorev1.JobCompleted{Kind: "echo", Duration: durationpb.New(1500 * time.Millisecond)},
+			ev:           &eventcorev1.JobCompleted{Kind: "echo", Pool: "company", Duration: durationpb.New(1500 * time.Millisecond)},
 			outcome:      "completed",
 			wantDuration: 1.5,
 		},
 		{
 			name:         "review requested",
 			subject:      "job.review_requested.echo",
-			ev:           &eventcorev1.JobReviewRequested{Kind: "echo", Duration: durationpb.New(2500 * time.Millisecond)},
+			ev:           &eventcorev1.JobReviewRequested{Kind: "echo", Pool: "company", Duration: durationpb.New(2500 * time.Millisecond)},
 			outcome:      "review_requested",
 			wantDuration: 2.5,
 		},
 		{
 			name:         "failed with retry",
 			subject:      "job.failed.echo",
-			ev:           &eventcorev1.JobFailed{Kind: "echo", Duration: durationpb.New(2 * time.Second), WillRetry: true},
+			ev:           &eventcorev1.JobFailed{Kind: "echo", Pool: "company", Duration: durationpb.New(2 * time.Second), WillRetry: true},
 			outcome:      "retry",
 			wantDuration: 2,
 		},
 		{
 			name:         "failed without retry",
 			subject:      "job.failed.echo",
-			ev:           &eventcorev1.JobFailed{Kind: "echo", Duration: durationpb.New(3 * time.Second)},
+			ev:           &eventcorev1.JobFailed{Kind: "echo", Pool: "company", Duration: durationpb.New(3 * time.Second)},
 			outcome:      "failed",
 			wantDuration: 3,
 		},
@@ -284,7 +284,7 @@ func TestJobEventsAreCountedByKindAndOutcome(t *testing.T) {
 			e := newExporter()
 			e.Handle(eventMsg(t, tt.subject, "worker", tt.ev, time.Now()))
 
-			labels := map[string]string{"kind": "echo", "outcome": tt.outcome}
+			labels := map[string]string{"kind": "echo", "pool": "company", "outcome": tt.outcome}
 			if got := counter(t, e.Registry(), "eventcore_jobs_total", labels); got != 1 {
 				t.Errorf("jobs_total%v = %v, want 1", labels, got)
 			}
@@ -294,6 +294,29 @@ func TestJobEventsAreCountedByKindAndOutcome(t *testing.T) {
 				t.Errorf("job_duration_seconds%v has %d samples, want none", labels, count)
 			case tt.wantDuration >= 0 && (count != 1 || sum != tt.wantDuration):
 				t.Errorf("job_duration_seconds%v = %d samples, sum %v; want 1 sample, sum %v", labels, count, sum, tt.wantDuration)
+			}
+		})
+	}
+}
+
+func TestJobEventIsLabelledWithItsPool(t *testing.T) {
+	t.Parallel()
+	for _, pool := range []string{"company", bus.DefaultPool} {
+		t.Run(pool, func(t *testing.T) {
+			t.Parallel()
+			e := newExporter()
+			ev := &eventcorev1.JobCompleted{Kind: "echo", Pool: pool, Duration: durationpb.New(time.Second)}
+			e.Handle(eventMsg(t, "job.completed.echo", "worker", ev, time.Now()))
+
+			labels := map[string]string{"kind": "echo", "pool": pool, "outcome": "completed"}
+			if got := counter(t, e.Registry(), "eventcore_jobs_total", labels); got != 1 {
+				t.Errorf("jobs_total%v = %v, want 1", labels, got)
+			}
+			if count, _ := histogram(t, e.Registry(), "eventcore_job_duration_seconds", labels); count != 1 {
+				t.Errorf("job_duration_seconds%v has %d samples, want 1", labels, count)
+			}
+			if n := seriesCount(t, e.Registry(), "eventcore_jobs_total"); n != 1 {
+				t.Errorf("jobs_total has %d series, want 1", n)
 			}
 		})
 	}
@@ -348,12 +371,12 @@ func TestSubscriptionCountsEventsPublishedOnNATS(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create stream: %v", err)
 	}
-	ev := &eventcorev1.JobCompleted{Kind: "echo", Duration: durationpb.New(time.Second)}
+	ev := &eventcorev1.JobCompleted{Kind: "echo", Pool: "company", Duration: durationpb.New(time.Second)}
 	if _, err := bus.Publish(ctx, pub, js, "test", ev, ""); err != nil {
 		t.Fatalf("publish: %v", err)
 	}
 
-	labels := map[string]string{"kind": "echo", "outcome": "completed"}
+	labels := map[string]string{"kind": "echo", "pool": "company", "outcome": "completed"}
 	eventually(t, "the completed job to be counted", func() bool {
 		return counter(t, e.Registry(), "eventcore_jobs_total", labels) == 1
 	})
