@@ -122,7 +122,7 @@ func TestSubscribeRejectsJobThatCannotBeDecoded(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			w := newWorkerEnv(t, testAckWait, 5)
-			if _, err := w.js.Publish(ctxTimeout(t), "job.run.echo", tt.data); err != nil {
+			if _, err := w.js.Publish(ctxTimeout(t), "job.run.default.echo", tt.data); err != nil {
 				t.Fatalf("publish: %v", err)
 			}
 			ch := w.subscribe(t)
@@ -174,6 +174,7 @@ func TestSubscribeWithInvalidOptionReturnsErrInvalidOption(t *testing.T) {
 		{"zero max run time", client.WithMaxRunTime(0)},
 		{"negative shutdown grace", client.WithShutdownGrace(-time.Second)},
 		{"empty worker id", client.WithWorkerID("")},
+		{"invalid pool", client.WithPool("Bad_Name")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -255,9 +256,10 @@ func TestShutdownRedeliversDeliveryNotFinishedWithinGrace(t *testing.T) {
 	}
 }
 
-// workerEnv is a broker with JOBS, JOB_EVENTS and a worker-<kind>
-// consumer (worker-echo unless chosen otherwise) with a test-chosen
-// AckWait and MaxDeliver, plus a client connection.
+// workerEnv is a broker with JOBS, JOB_EVENTS and a
+// worker-default_<kind> consumer (worker-default_echo unless chosen
+// otherwise) with a test-chosen AckWait and MaxDeliver, plus a client
+// connection.
 type workerEnv struct {
 	srv      *testkit.Server
 	conn     *client.Conn
@@ -273,7 +275,7 @@ func newWorkerEnv(t *testing.T, ackWait time.Duration, maxDeliver int) *workerEn
 	return newWorkerEnvOn(t, srv, ackWait, maxDeliver, client.Config{})
 }
 
-// newWorkerEnvOn creates the topology on srv with a worker-echo
+// newWorkerEnvOn creates the topology on srv with a worker-default_echo
 // consumer and connects with cfg (Name is filled in, and URL and Logger
 // when unset).
 func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, maxDeliver int, cfg client.Config) *workerEnv {
@@ -281,7 +283,7 @@ func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, ma
 	return newWorkerEnvFor(t, srv, "echo", ackWait, maxDeliver, cfg)
 }
 
-// newWorkerEnvFor is newWorkerEnvOn with a worker-<kind> consumer.
+// newWorkerEnvFor is newWorkerEnvOn with a worker-default_<kind> consumer.
 func newWorkerEnvFor(t *testing.T, srv *testkit.Server, kind string, ackWait time.Duration, maxDeliver int, cfg client.Config) *workerEnv {
 	t.Helper()
 	_, js := rawConn(t, srv)
@@ -299,8 +301,8 @@ func newWorkerEnvFor(t *testing.T, srv *testkit.Server, kind string, ackWait tim
 		}
 	}
 	cons, err := js.CreateConsumer(ctxTimeout(t), "JOBS", jetstream.ConsumerConfig{
-		Durable:       "worker-" + kind,
-		FilterSubject: "job.run." + kind,
+		Durable:       "worker-default_" + kind,
+		FilterSubject: "job.run.default." + kind,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       ackWait,
 		MaxDeliver:    maxDeliver,
@@ -342,7 +344,7 @@ type cutWorkerEnv struct {
 }
 
 // newCutWorkerEnv is newWorkerEnvFor behind a cutProxy, with a
-// testAckWait consumer worker-<kind>, recorded logs and an outbox that
+// testAckWait consumer worker-default_<kind>, recorded logs and an outbox that
 // retries quickly.
 func newCutWorkerEnv(t *testing.T, kind string, maxDeliver int) *cutWorkerEnv {
 	t.Helper()

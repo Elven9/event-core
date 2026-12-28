@@ -1,5 +1,9 @@
-// Package topology defines event-core's JetStream streams and per-kind
-// consumers and applies them to a server (D11).
+// Package topology defines event-core's JetStream streams and its
+// consumers, one per pool and job kind, and applies them to a server
+// (D11).
+//
+// Pools are deployment config: callers pass the output of Pools, which
+// always includes bus.DefaultPool.
 //
 // Apply creates what is missing and updates what differs, so it is safe
 // to run any number of times. It never deletes streams or consumers;
@@ -11,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,8 +30,8 @@ const (
 	jobEventsStream = "JOB_EVENTS"
 )
 
-// consumerStream is the stream all of Consumers() live on: every job
-// kind is a work-queue consumer of JOBS.
+// consumerStream is the stream all of Consumers() live on: every pool
+// and job kind is a work-queue consumer of JOBS.
 const consumerStream = jobsStream
 
 const (
@@ -41,6 +46,8 @@ var (
 	ErrUncoveredRoute = errors.New("topology: route not covered by its stream")
 	// ErrInvalidKind means a job kind is invalid or duplicated.
 	ErrInvalidKind = errors.New("topology: invalid job kind")
+	// ErrInvalidPool means a pool name is invalid or listed twice.
+	ErrInvalidPool = errors.New("topology: invalid pool")
 	// ErrImmutableField means a change NATS can't apply in place; it is
 	// migrated by hand.
 	ErrImmutableField = errors.New("topology: field can't be updated in place")
@@ -84,30 +91,78 @@ func Streams() []jetstream.StreamConfig {
 	}
 }
 
-// Consumers returns one durable pull consumer per registered job kind.
+// Pools validates the pool names of a deployment with bus.ValidatePool,
+// adds bus.DefaultPool and returns them sorted. A name listed twice
+// fails, except bus.DefaultPool, which may be listed even though it is
+// always added. Errors wrap ErrInvalidPool and name the pool.
+func Pools(names []string) ([]string, error) {
+	pools := []string{bus.DefaultPool}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if err := bus.ValidatePool(name); err != nil {
+			return nil, fmt.Errorf("%w: %q: %w", ErrInvalidPool, name, err)
+		}
+		if seen[name] {
+			return nil, fmt.Errorf("%w: %q is listed twice", ErrInvalidPool, name)
+		}
+		seen[name] = true
+		if name != bus.DefaultPool {
+			pools = append(pools, name)
+		}
+	}
+	slices.Sort(pools)
+	return pools, nil
+}
+
+// Consumers returns one durable pull consumer per pool and registered
+// job kind, sorted by pool, then kind. pools is the output of Pools.
 // All of them live on the JOBS stream.
-func Consumers() []jetstream.ConsumerConfig {
-	kinds := bus.JobKinds()
-	consumers := make([]jetstream.ConsumerConfig, 0, len(kinds))
-	for _, k := range kinds {
-		consumers = append(consumers, jetstream.ConsumerConfig{
-			Durable:       "worker-" + k.Kind,
-			FilterSubject: "job.run." + k.Kind,
-			AckPolicy:     jetstream.AckExplicitPolicy,
-			AckWait:       30 * time.Second,
-			MaxDeliver:    k.MaxAttempts,
-			MaxAckPending: 1000,
-			DeliverPolicy: jetstream.DeliverAllPolicy,
-		})
+func Consumers(pools []string) []jetstream.ConsumerConfig {
+	pools = slices.Sorted(slices.Values(pools))
+	kinds := slices.SortedFunc(slices.Values(bus.JobKinds()), func(a, b bus.JobKind) int {
+		return strings.Compare(a.Kind, b.Kind)
+	})
+	consumers := make([]jetstream.ConsumerConfig, 0, len(pools)*len(kinds))
+	for _, p := range pools {
+		for _, k := range kinds {
+			consumers = append(consumers, jetstream.ConsumerConfig{
+				Durable:       bus.ConsumerName(p, k.Kind),
+				FilterSubject: bus.JobSubject(p, k.Kind),
+				AckPolicy:     jetstream.AckExplicitPolicy,
+				AckWait:       30 * time.Second,
+				MaxDeliver:    k.MaxAttempts,
+				MaxAckPending: 1000,
+				DeliverPolicy: jetstream.DeliverAllPolicy,
+			})
+		}
 	}
 	return consumers
 }
 
 // Validate checks, without network, that every stored event's route
 // points to a defined stream whose subjects cover the route's subject,
-// and that job kinds are valid and unique.
-func Validate() error {
+// that job kinds are valid and unique, and that pools are valid and
+// unique. pools is the output of Pools.
+func Validate(pools []string) error {
+	if err := validatePools(pools); err != nil {
+		return err
+	}
 	return validate(bus.Routes(), Streams(), bus.JobKinds())
+}
+
+// validatePools checks that every pool is a valid, unique pool name.
+func validatePools(pools []string) error {
+	seen := make(map[string]bool, len(pools))
+	for _, p := range pools {
+		if err := bus.ValidatePool(p); err != nil {
+			return fmt.Errorf("%w: %q: %w", ErrInvalidPool, p, err)
+		}
+		if seen[p] {
+			return fmt.Errorf("%w: %q is listed twice", ErrInvalidPool, p)
+		}
+		seen[p] = true
+	}
+	return nil
 }
 
 func validate(routes []bus.Route, streams []jetstream.StreamConfig, kinds []bus.JobKind) error {

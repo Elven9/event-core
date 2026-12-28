@@ -13,8 +13,9 @@ var (
 	// Use a payload type from eventcorev1. It is the same value as the
 	// internal bus error, so errors.Is matches either way.
 	ErrNotAJob = bus.ErrNotAJob
-	// ErrNoConsumer means the consumer worker-<kind> doesn't exist. Run
-	// cmd/provision.
+	// ErrNoConsumer means the consumer worker-<pool>_<kind> doesn't
+	// exist; check the pool name or run cmd/provision with the pool.
+	// Push and Subscribe return it.
 	ErrNoConsumer = errors.New("client: consumer does not exist")
 	// ErrNoStream means no stream stores the job's subject. Run
 	// cmd/provision.
@@ -37,6 +38,7 @@ var (
 	ErrNilError = errors.New("client: Fail called with nil error")
 	// ErrInvalidOption means a Config field or an option is invalid, e.g.
 	// an empty Name, WebSocketHeaders with a URL that isn't ws:// or
-	// wss://, or a PingInterval outside 1s..10m.
+	// wss://, a PingInterval outside 1s..10m, or a pool given with
+	// WithPool that doesn't match ^[a-z0-9][a-z0-9-]{0,31}$.
 	ErrInvalidOption = errors.New("client: invalid option")
 )

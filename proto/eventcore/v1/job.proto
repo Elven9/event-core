@@ -12,7 +12,7 @@ option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev
 // Job asks a worker of its kind to run a payload.
 message Job {
   option (event) = {
-    subject: "job.run.{kind}"
+    subject: "job.run.{pool}.{kind}"
     stream: "JOBS"
   };
   string id = 1; // UUIDv7, also the event ID
@@ -21,6 +21,7 @@ message Job {
   bytes payload = 4; // payload message, proto-encoded
   google.protobuf.Timestamp created_at = 5;
   map<string, string> attributes = 6; // e.g. correlation IDs; not used for routing
+  string pool = 7; // worker pool, e.g. "default", "company"
 }
 
 // JobStarted reports that a worker started an attempt of a job.
@@ -34,6 +35,7 @@ message JobStarted {
   uint32 attempt = 3; // 1-based
   string worker_id = 4;
   map<string, string> attributes = 5; // copied from Job, for correlation by watchers
+  string pool = 6; // copied from Job
 }
 
 // JobCompleted reports that an attempt of a job succeeded.
@@ -49,6 +51,7 @@ message JobCompleted {
   google.protobuf.Duration duration = 5; // time from handing the job over to Done
   repeated ObjectRef results = 6;
   map<string, string> attributes = 7; // copied from Job
+  string pool = 8; // copied from Job
 }
 
 // JobFailed reports that an attempt of a job failed.
@@ -65,6 +68,7 @@ message JobFailed {
   string reason = 6; // error text, at most 1024 bytes
   bool will_retry = 7;
   map<string, string> attributes = 8; // copied from Job
+  string pool = 9; // copied from Job
 }
 
 // JobReviewRequested reports that an attempt ended by asking for a human
@@ -81,4 +85,5 @@ message JobReviewRequested {
   google.protobuf.Duration duration = 5; // time from handing the job over to RequestReview
   repeated ObjectRef results = 6; // what to review
   map<string, string> attributes = 7; // copied from Job
+  string pool = 8; // copied from Job
 }

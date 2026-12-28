@@ -44,6 +44,10 @@ const specVersion = "1"
 // defaultMaxAttempts applies when a job option leaves max_attempts at 0.
 const defaultMaxAttempts = 5
 
+// DefaultPool is the pool of jobs pushed and subscribed without
+// WithPool.
+const DefaultPool = "default"
+
 var (
 	// ErrNotAnEvent is returned by Publish for a message whose type has
 	// no (eventcore.v1.event) option.
@@ -56,6 +60,9 @@ var (
 var (
 	placeholderValuePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	literalTokenPattern     = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	// poolPattern is stricter than placeholderValuePattern: no "_", so
+	// ConsumerName stays unambiguous, and at most 32 bytes.
+	poolPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 )
 
 // Meta is the metadata of a published event, carried in its headers.
@@ -67,7 +74,7 @@ type Meta struct {
 // Route says where events of one type are published.
 type Route struct {
 	Type    string // full proto name
-	Subject string // template, e.g. "job.run.{kind}"
+	Subject string // template, e.g. "job.run.{pool}.{kind}"
 	Stream  string // empty = not stored
 }
 
@@ -113,6 +120,27 @@ func KindOf(payload proto.Message) (JobKind, error) {
 		return JobKind{}, fmt.Errorf("%w: %s", ErrNotAJob, md.FullName())
 	}
 	return k, nil
+}
+
+// ValidatePool returns an error when pool doesn't match
+// ^[a-z0-9][a-z0-9-]{0,31}$.
+func ValidatePool(pool string) error {
+	if !poolPattern.MatchString(pool) {
+		return fmt.Errorf("bus: pool %q does not match %s", pool, poolPattern)
+	}
+	return nil
+}
+
+// ConsumerName returns the durable name of the consumer that serves
+// jobs of kind in pool: "worker-" + pool + "_" + kind.
+func ConsumerName(pool, kind string) string {
+	return "worker-" + pool + "_" + kind
+}
+
+// JobSubject returns the subject jobs of kind in pool are published on:
+// "job.run." + pool + "." + kind.
+func JobSubject(pool, kind string) string {
+	return "job.run." + pool + "." + kind
 }
 
 // Publish publishes msg on the subject of its route with event-core's

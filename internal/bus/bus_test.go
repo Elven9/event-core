@@ -152,10 +152,78 @@ func TestFillSubjectReplacesPlaceholdersAndValidatesTokens(t *testing.T) {
 	}
 }
 
+func TestFillSubjectRejectsJobWithoutPool(t *testing.T) {
+	t.Parallel()
+	job := &eventcorev1.Job{Kind: "echo"}
+	if got, err := bus.FillSubject(jobRoute(t).Subject, job.ProtoReflect()); err == nil {
+		t.Fatalf("fillSubject() = %q, nil, want an error for the empty pool", got)
+	}
+}
+
+func TestValidatePoolAcceptsOnlyLowercaseNamesUpTo32Bytes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		pool    string
+		wantErr bool
+	}{
+		{"default", false},
+		{"company", false},
+		{"dev-2", false},
+		{strings.Repeat("a", 32), false},
+		{"", true},
+		{"Company", true},
+		{"a_b", true},
+		{"-a", true},
+		{"a.b", true},
+		{strings.Repeat("a", 33), true},
+	}
+	for _, tt := range tests {
+		err := bus.ValidatePool(tt.pool)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("ValidatePool(%q) error = %v, want error %t", tt.pool, err, tt.wantErr)
+		}
+	}
+}
+
+func TestConsumerNameJoinsPoolAndKind(t *testing.T) {
+	t.Parallel()
+	if got, want := bus.ConsumerName("company", "code_implementation"), "worker-company_code_implementation"; got != want {
+		t.Fatalf("ConsumerName() = %q, want %q", got, want)
+	}
+}
+
+func TestJobSubjectMatchesJobRoute(t *testing.T) {
+	t.Parallel()
+	got := bus.JobSubject("company", "code_implementation")
+	if want := "job.run.company.code_implementation"; got != want {
+		t.Fatalf("JobSubject() = %q, want %q", got, want)
+	}
+	job := &eventcorev1.Job{Kind: "code_implementation", Pool: "company"}
+	filled, err := bus.FillSubject(jobRoute(t).Subject, job.ProtoReflect())
+	if err != nil {
+		t.Fatalf("fillSubject() error = %v", err)
+	}
+	if filled != got {
+		t.Fatalf("JobSubject() = %q, but a Job is published on %q", got, filled)
+	}
+}
+
+// jobRoute returns the registered route of eventcore.v1.Job.
+func jobRoute(t *testing.T) bus.Route {
+	t.Helper()
+	for _, r := range bus.Routes() {
+		if r.Type == "eventcore.v1.Job" {
+			return r
+		}
+	}
+	t.Fatal("no route for eventcore.v1.Job")
+	return bus.Route{}
+}
+
 func TestRoutesListsJobEvents(t *testing.T) {
 	t.Parallel()
 	want := []bus.Route{
-		{Type: "eventcore.v1.Job", Subject: "job.run.{kind}", Stream: "JOBS"},
+		{Type: "eventcore.v1.Job", Subject: "job.run.{pool}.{kind}", Stream: "JOBS"},
 		{Type: "eventcore.v1.JobCompleted", Subject: "job.completed.{kind}", Stream: "JOB_EVENTS"},
 		{Type: "eventcore.v1.JobFailed", Subject: "job.failed.{kind}", Stream: "JOB_EVENTS"},
 		{Type: "eventcore.v1.JobReviewRequested", Subject: "job.review_requested.{kind}", Stream: "JOB_EVENTS"},
@@ -246,7 +314,7 @@ func TestPublishStoredEventLandsInStreamWithHeaders(t *testing.T) {
 	t.Parallel()
 	nc, js := connect(t, testkit.RunServer(t, testkit.WithoutTopology()))
 	stream := createJobsStream(t, js)
-	job := &eventcorev1.Job{Id: "job-1", Kind: "echo", PayloadType: "eventcoretest.v1.EchoJob"}
+	job := &eventcorev1.Job{Id: "job-1", Kind: "echo", PayloadType: "eventcoretest.v1.EchoJob", Pool: bus.DefaultPool}
 
 	meta, err := bus.Publish(ctxTimeout(t), nc, js, "test-source", job, "")
 	if err != nil {
@@ -257,8 +325,8 @@ func TestPublishStoredEventLandsInStreamWithHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetMsg() error = %v", err)
 	}
-	if raw.Subject != "job.run.echo" {
-		t.Fatalf("subject = %q, want job.run.echo", raw.Subject)
+	if raw.Subject != "job.run.default.echo" {
+		t.Fatalf("subject = %q, want job.run.default.echo", raw.Subject)
 	}
 	h := raw.Header
 	if got := h.Get("Ec-Spec"); got != "1" {
@@ -295,7 +363,7 @@ func TestPublishGeneratesUUIDv7WhenIDEmpty(t *testing.T) {
 	t.Parallel()
 	nc, js := connect(t, testkit.RunServer(t, testkit.WithoutTopology()))
 	createJobsStream(t, js)
-	meta, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "echo"}, "")
+	meta, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "echo", Pool: bus.DefaultPool}, "")
 	if err != nil {
 		t.Fatalf("Publish() error = %v", err)
 	}
@@ -308,7 +376,7 @@ func TestPublishWithSameIDStoresOnce(t *testing.T) {
 	t.Parallel()
 	nc, js := connect(t, testkit.RunServer(t, testkit.WithoutTopology()))
 	stream := createJobsStream(t, js)
-	job := &eventcorev1.Job{Id: "job-1", Kind: "echo"}
+	job := &eventcorev1.Job{Id: "job-1", Kind: "echo", Pool: bus.DefaultPool}
 
 	for range 2 {
 		if _, err := bus.Publish(ctxTimeout(t), nc, js, "test", job, "job-1"); err != nil {
@@ -330,7 +398,7 @@ func TestPublishInvalidSubjectValuePublishesNothing(t *testing.T) {
 	nc, js := connect(t, testkit.RunServer(t, testkit.WithoutTopology()))
 	stream := createJobsStream(t, js)
 
-	if _, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "Bad.Kind"}, ""); err == nil {
+	if _, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "Bad.Kind", Pool: bus.DefaultPool}, ""); err == nil {
 		t.Fatal("Publish() error = nil, want an error")
 	}
 
@@ -346,7 +414,7 @@ func TestPublishInvalidSubjectValuePublishesNothing(t *testing.T) {
 func TestPublishWithoutStreamReturnsErrNoStreamResponse(t *testing.T) {
 	t.Parallel()
 	nc, js := connect(t, testkit.RunServer(t, testkit.WithoutTopology()))
-	_, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "echo"}, "")
+	_, err := bus.Publish(ctxTimeout(t), nc, js, "test", &eventcorev1.Job{Kind: "echo", Pool: bus.DefaultPool}, "")
 	if !errors.Is(err, jetstream.ErrNoStreamResponse) {
 		t.Fatalf("Publish() error = %v, want jetstream.ErrNoStreamResponse", err)
 	}

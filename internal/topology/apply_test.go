@@ -18,11 +18,14 @@ import (
 
 const testTimeout = 10 * time.Second
 
+// defaultPools is the output of topology.Pools(nil).
+var defaultPools = []string{"default"}
+
 func TestApplyOnEmptyServerCreatesEverything(t *testing.T) {
 	t.Parallel()
 	ctx, js := emptyServer(t)
 
-	changes, err := topology.Apply(ctx, js, false)
+	changes, err := topology.Apply(ctx, js, defaultPools, false)
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
@@ -39,13 +42,13 @@ func TestApplyOnEmptyServerCreatesEverything(t *testing.T) {
 			t.Fatalf("stream %s config = %+v, want %+v", want.Name, got, want)
 		}
 	}
-	c, err := js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err := js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
-	if got := c.CachedInfo().Config; got.FilterSubject != "job.run.echo" || got.MaxDeliver != 5 ||
+	if got := c.CachedInfo().Config; got.FilterSubject != "job.run.default.echo" || got.MaxDeliver != 5 ||
 		got.AckWait != 30*time.Second || got.MaxAckPending != 1000 || got.AckPolicy != jetstream.AckExplicitPolicy {
-		t.Fatalf("consumer worker-echo config = %+v", got)
+		t.Fatalf("consumer worker-default_echo config = %+v", got)
 	}
 }
 
@@ -101,9 +104,9 @@ func TestApplyCreatesCodeImplementationConsumerWithMaxDeliverOne(t *testing.T) {
 
 	apply(ctx, t, js)
 
-	got := consumerConfig(ctx, t, js, "worker-code_implementation")
-	if got.FilterSubject != "job.run.code_implementation" || got.MaxDeliver != 1 {
-		t.Fatalf("consumer worker-code_implementation config = %+v, want filter job.run.code_implementation and MaxDeliver 1", got)
+	got := consumerConfig(ctx, t, js, "worker-default_code_implementation")
+	if got.FilterSubject != "job.run.default.code_implementation" || got.MaxDeliver != 1 {
+		t.Fatalf("consumer worker-default_code_implementation config = %+v, want filter job.run.default.code_implementation and MaxDeliver 1", got)
 	}
 }
 
@@ -113,9 +116,9 @@ func TestApplyCreatesResearchConsumerWithMaxDeliverFive(t *testing.T) {
 
 	apply(ctx, t, js)
 
-	got := consumerConfig(ctx, t, js, "worker-research")
-	if got.FilterSubject != "job.run.research" || got.MaxDeliver != 5 {
-		t.Fatalf("consumer worker-research config = %+v, want filter job.run.research and MaxDeliver 5", got)
+	got := consumerConfig(ctx, t, js, "worker-default_research")
+	if got.FilterSubject != "job.run.default.research" || got.MaxDeliver != 5 {
+		t.Fatalf("consumer worker-default_research config = %+v, want filter job.run.default.research and MaxDeliver 5", got)
 	}
 }
 
@@ -131,7 +134,7 @@ func TestApplyWithChangedRetentionFailsWithErrImmutableField(t *testing.T) {
 		t.Fatalf("create stream: %v", err)
 	}
 
-	_, err := topology.Apply(ctx, js, false)
+	_, err := topology.Apply(ctx, js, defaultPools, false)
 
 	if !errors.Is(err, topology.ErrImmutableField) || !strings.Contains(err.Error(), "Retention") {
 		t.Fatalf("Apply() error = %v, want ErrImmutableField naming Retention", err)
@@ -142,9 +145,9 @@ func TestApplyUpdatesConsumerWhenMaxAttemptsChange(t *testing.T) {
 	t.Parallel()
 	ctx, js := emptyServer(t)
 	apply(ctx, t, js)
-	c, err := js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err := js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
 	cfg := c.CachedInfo().Config
 	cfg.MaxDeliver = 3
@@ -154,15 +157,15 @@ func TestApplyUpdatesConsumerWhenMaxAttemptsChange(t *testing.T) {
 
 	changes := apply(ctx, t, js)
 
-	if got := find(t, changes, "consumer", "worker-echo"); got.Action != "update" || !slices.Equal(got.Diff, []string{"MaxDeliver"}) {
-		t.Fatalf("worker-echo change = %+v, want update of MaxDeliver", got)
+	if got := find(t, changes, "consumer", "worker-default_echo"); got.Action != "update" || !slices.Equal(got.Diff, []string{"MaxDeliver"}) {
+		t.Fatalf("worker-default_echo change = %+v, want update of MaxDeliver", got)
 	}
-	c, err = js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err = js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
 	if got := c.CachedInfo().Config.MaxDeliver; got != 5 {
-		t.Fatalf("worker-echo MaxDeliver = %d after Apply, want 5", got)
+		t.Fatalf("worker-default_echo MaxDeliver = %d after Apply, want 5", got)
 	}
 }
 
@@ -170,7 +173,7 @@ func TestApplyDryRunOnEmptyServerReportsCreateAndCreatesNothing(t *testing.T) {
 	t.Parallel()
 	ctx, js := emptyServer(t)
 
-	changes, err := topology.Apply(ctx, js, true)
+	changes, err := topology.Apply(ctx, js, defaultPools, true)
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
@@ -204,12 +207,83 @@ func TestUnknownListsUndefinedStreamsAndConsumers(t *testing.T) {
 		t.Fatalf("create consumer: %v", err)
 	}
 
-	streams, consumers, err := topology.Unknown(ctx, js)
+	streams, consumers, err := topology.Unknown(ctx, js, defaultPools)
 	if err != nil {
 		t.Fatalf("Unknown() error = %v", err)
 	}
 	if !slices.Equal(streams, []string{"EXTRA"}) || !slices.Equal(consumers, []string{"worker-gone"}) {
 		t.Fatalf("Unknown() = %v, %v, want [EXTRA], [worker-gone]", streams, consumers)
+	}
+}
+
+func TestApplyWithPoolsCreatesConsumerPerPoolAndKind(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+	pools := []string{"company", "default"}
+
+	if _, err := topology.Apply(ctx, js, pools, false); err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+
+	for name, filter := range map[string]string{
+		"worker-company_echo": "job.run.company.echo",
+		"worker-default_echo": "job.run.default.echo",
+	} {
+		if got := consumerConfig(ctx, t, js, name); got.FilterSubject != filter {
+			t.Fatalf("consumer %s filter = %q, want %q", name, got.FilterSubject, filter)
+		}
+	}
+	changes, err := topology.Apply(ctx, js, pools, false)
+	if err != nil {
+		t.Fatalf("second Apply() error = %v", err)
+	}
+	for _, c := range changes {
+		if c.Action != "unchanged" {
+			t.Fatalf("second Apply() change %+v, want unchanged", c)
+		}
+	}
+	find(t, changes, "consumer", "worker-company_echo")
+}
+
+func TestApplyLeavesOldPerKindConsumerAndUnknownListsIt(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+	apply(ctx, t, js)
+	if _, err := js.CreateConsumer(ctx, "JOBS", jetstream.ConsumerConfig{
+		Durable:       "worker-echo",
+		FilterSubject: "job.run.echo",
+		AckPolicy:     jetstream.AckExplicitPolicy,
+	}); err != nil {
+		t.Fatalf("create consumer worker-echo: %v", err)
+	}
+
+	apply(ctx, t, js)
+
+	if got := consumerConfig(ctx, t, js, "worker-echo"); got.FilterSubject != "job.run.echo" {
+		t.Fatalf("worker-echo filter = %q after Apply, want job.run.echo", got.FilterSubject)
+	}
+	_, consumers, err := topology.Unknown(ctx, js, defaultPools)
+	if err != nil {
+		t.Fatalf("Unknown() error = %v", err)
+	}
+	if !slices.Contains(consumers, "worker-echo") {
+		t.Fatalf("Unknown() consumers = %v, want worker-echo", consumers)
+	}
+}
+
+func TestUnknownListsConsumersOfUnlistedPools(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+	if _, err := topology.Apply(ctx, js, []string{"company", "default"}, false); err != nil {
+		t.Fatalf("Apply() error = %v", err)
+	}
+
+	_, consumers, err := topology.Unknown(ctx, js, defaultPools)
+	if err != nil {
+		t.Fatalf("Unknown() error = %v", err)
+	}
+	if !slices.Contains(consumers, "worker-company_echo") || slices.Contains(consumers, "worker-default_echo") {
+		t.Fatalf("Unknown() consumers = %v, want worker-company_echo and not worker-default_echo", consumers)
 	}
 }
 
@@ -232,7 +306,7 @@ func emptyServer(t *testing.T) (context.Context, jetstream.JetStream) {
 
 func apply(ctx context.Context, t *testing.T, js jetstream.JetStream) []topology.Change {
 	t.Helper()
-	changes, err := topology.Apply(ctx, js, false)
+	changes, err := topology.Apply(ctx, js, defaultPools, false)
 	if err != nil {
 		t.Fatalf("Apply() error = %v", err)
 	}
@@ -286,7 +360,7 @@ func sameSet(a, b []string) bool {
 // consumer and that all of them have action.
 func assertAllActions(t *testing.T, changes []topology.Change, action string) {
 	t.Helper()
-	want := len(topology.Streams()) + len(topology.Consumers())
+	want := len(topology.Streams()) + len(topology.Consumers(defaultPools))
 	if len(changes) != want {
 		t.Fatalf("Apply() = %+v, want %d changes", changes, want)
 	}
@@ -295,7 +369,7 @@ func assertAllActions(t *testing.T, changes []topology.Change, action string) {
 			t.Fatalf("change %+v, want action %q without diff", c, action)
 		}
 	}
-	find(t, changes, "consumer", "worker-echo")
+	find(t, changes, "consumer", "worker-default_echo")
 }
 
 func find(t *testing.T, changes []topology.Change, kind, name string) topology.Change {

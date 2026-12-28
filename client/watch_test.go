@@ -347,9 +347,9 @@ func TestWatchFullChannelDoesNotBlockWorker(t *testing.T) {
 	if n := streamMsgs(t, stream); n != 0 {
 		t.Errorf("JOBS holds %d messages, want 0 (all acked)", n)
 	}
-	cons, err := js.Consumer(ctxTimeout(t), "JOBS", "worker-echo")
+	cons, err := js.Consumer(ctxTimeout(t), "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("get consumer worker-echo: %v", err)
+		t.Fatalf("get consumer worker-default_echo: %v", err)
 	}
 	info, err := cons.Info(ctxTimeout(t))
 	if err != nil {

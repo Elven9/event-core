@@ -38,13 +38,22 @@ const (
 	subscribeRetryWait = time.Second
 )
 
-// subscribeJobsStream is the stream every worker-<kind> consumer lives on.
-const subscribeJobsStream = "JOBS"
+// jobsStream is the stream every worker-<pool>_<kind> consumer lives
+// on.
+const jobsStream = "JOBS"
 
 // SubscribeOption changes how Subscribe receives jobs.
-type SubscribeOption func(*subscribeOptions)
+type SubscribeOption interface {
+	applySubscribe(o *subscribeOptions)
+}
+
+// subscribeOptionFunc is a SubscribeOption that runs a function.
+type subscribeOptionFunc func(*subscribeOptions)
+
+func (f subscribeOptionFunc) applySubscribe(o *subscribeOptions) { f(o) }
 
 type subscribeOptions struct {
+	pool          string
 	concurrency   int
 	maxRunTime    time.Duration
 	shutdownGrace time.Duration
@@ -55,38 +64,42 @@ type subscribeOptions struct {
 // once, meaning handed over but without Done, Fail or RequestReview.
 // Default 1, valid 1..256.
 func WithConcurrency(n int) SubscribeOption {
-	return func(o *subscribeOptions) { o.concurrency = n }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.concurrency = n })
 }
 
 // WithMaxRunTime sets how long a delivery may run before its context is
 // canceled and the attempt counts as failed. Default 1h; it must be
 // positive.
 func WithMaxRunTime(d time.Duration) SubscribeOption {
-	return func(o *subscribeOptions) { o.maxRunTime = d }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.maxRunTime = d })
 }
 
 // WithShutdownGrace sets how long unfinished deliveries may still call
 // Done, Fail or RequestReview after Subscribe's ctx is canceled.
 // Default 30s; it must not be negative.
 func WithShutdownGrace(d time.Duration) SubscribeOption {
-	return func(o *subscribeOptions) { o.shutdownGrace = d }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.shutdownGrace = d })
 }
 
 // WithWorkerID sets the worker ID reported in lifecycle events. Default
 // "<hostname>-<pid>"; it must not be empty.
 func WithWorkerID(id string) SubscribeOption {
-	return func(o *subscribeOptions) { o.workerID = id }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.workerID = id })
 }
 
 func newSubscribeOptions(opts []SubscribeOption) (subscribeOptions, error) {
 	o := subscribeOptions{
+		pool:          bus.DefaultPool,
 		concurrency:   defaultSubscribeConcurrency,
 		maxRunTime:    defaultMaxRunTime,
 		shutdownGrace: defaultShutdownGrace,
 		workerID:      defaultWorkerID(),
 	}
 	for _, opt := range opts {
-		opt(&o)
+		opt.applySubscribe(&o)
+	}
+	if err := bus.ValidatePool(o.pool); err != nil {
+		return o, fmt.Errorf("%w: %w", ErrInvalidOption, err)
 	}
 	switch {
 	case o.concurrency < 1 || o.concurrency > maxSubscribeConcurrency:
@@ -122,10 +135,12 @@ type subscription struct {
 	slots      chan struct{} // one token per unfinished delivery
 }
 
-// Subscribe receives jobs of the kind declared on T from the existing
-// consumer worker-<kind>; it never creates or changes consumers. Each
-// job is handed over as a Delivery, to be finished with Done, Fail or
-// RequestReview.
+// Subscribe receives jobs of the kind declared on T in one pool,
+// "default" unless WithPool is given, from the existing consumer
+// worker-<pool>_<kind>; it never creates or changes consumers. A worker
+// serving several pools calls Subscribe once per pool. A missing
+// consumer returns ErrNoConsumer and an invalid pool ErrInvalidOption. Each job is handed over as a Delivery, to be finished with
+// Done, Fail or RequestReview.
 //
 // At most Concurrency deliveries are unfinished at once. The channel is
 // closed when ctx is canceled and pulling has stopped; unfinished
@@ -142,11 +157,11 @@ func Subscribe[T proto.Message](ctx context.Context, c *Conn, opts ...SubscribeO
 	if err != nil {
 		return nil, fmt.Errorf("client: subscribe %s: %w", kind.Kind, err)
 	}
-	durable := "worker-" + kind.Kind
-	cons, err := c.js.Consumer(ctx, subscribeJobsStream, durable)
+	durable := bus.ConsumerName(o.pool, kind.Kind)
+	cons, err := c.js.Consumer(ctx, jobsStream, durable)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrStreamNotFound) {
-			return nil, fmt.Errorf("%w: subscribe %s: %s on %s: %w", ErrNoConsumer, kind.Kind, durable, subscribeJobsStream, err)
+			return nil, fmt.Errorf("%w: subscribe %s: %s on %s: %w", ErrNoConsumer, kind.Kind, durable, jobsStream, err)
 		}
 		return nil, fmt.Errorf("client: subscribe %s: bind to %s: %w", kind.Kind, durable, err)
 	}
@@ -175,7 +190,7 @@ func Subscribe[T proto.Message](ctx context.Context, c *Conn, opts ...SubscribeO
 // is canceled or the connection is closed, then closes ch.
 func subscribeLoop[T proto.Message](s *subscription, ch chan<- *Delivery[T]) {
 	defer close(ch)
-	log := s.conn.logger.With("kind", s.kind.Kind, "worker_id", s.opts.workerID)
+	log := s.conn.logger.With("kind", s.kind.Kind, "pool", s.opts.pool, "worker_id", s.opts.workerID)
 	failing := false
 	for {
 		select {
@@ -272,6 +287,7 @@ func handleSubscribeMsg[T proto.Message](s *subscription, msg jetstream.Msg, ch 
 	_, err = bus.Publish(pubCtx, s.conn.nc, s.conn.js, s.conn.cfg.Name, &eventcorev1.JobStarted{
 		JobId:      d.Job.ID,
 		Kind:       d.Job.Kind,
+		Pool:       d.Job.Pool,
 		Attempt:    attempt,
 		WorkerId:   s.opts.workerID,
 		Attributes: d.Job.Attributes,
@@ -319,10 +335,16 @@ func (s *subscription) rejectUndecodable(msg jetstream.Msg, job *eventcorev1.Job
 	if jobID == "" {
 		jobID = msg.Headers().Get("Ec-Id")
 	}
+	// The Job may not have decoded; the consumer's pool is the same.
+	pool := job.GetPool()
+	if pool == "" {
+		pool = s.opts.pool
+	}
 	log.Error("client: subscribe: rejecting undecodable job", "job_id", jobID, "error", cause)
 	s.publishJobFailed(&eventcorev1.JobFailed{
 		JobId:      jobID,
 		Kind:       s.kind.Kind,
+		Pool:       pool,
 		Attempt:    attempt,
 		WorkerId:   s.opts.workerID,
 		Duration:   durationpb.New(0),

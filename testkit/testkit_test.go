@@ -2,6 +2,9 @@ package testkit_test
 
 import (
 	"context"
+	"fmt"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -170,8 +173,8 @@ func TestRunServerProvisionsStreamsAndConsumers(t *testing.T) {
 			t.Fatalf("stream %s: %v", name, err)
 		}
 	}
-	if _, err := js.Consumer(ctx, "JOBS", "worker-echo"); err != nil {
-		t.Fatalf("consumer worker-echo on JOBS: %v", err)
+	if _, err := js.Consumer(ctx, "JOBS", "worker-default_echo"); err != nil {
+		t.Fatalf("consumer worker-default_echo on JOBS: %v", err)
 	}
 }
 
@@ -221,4 +224,86 @@ func TestRestartKeepsWebSocketURL(t *testing.T) {
 	if err := connect(t, url).Flush(); err != nil {
 		t.Fatalf("flush over WebSocket after restart: %v", err)
 	}
+}
+
+func TestRunServerProvisionsOnlyDefaultPool(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+
+	names := consumerNames(t, srv.URL())
+
+	if !slices.Contains(names, "worker-default_echo") {
+		t.Fatalf("consumers = %v, want worker-default_echo", names)
+	}
+	for _, name := range names {
+		if !strings.HasPrefix(name, "worker-default_") {
+			t.Fatalf("consumers = %v, want only consumers of pool default", names)
+		}
+	}
+}
+
+func TestWithPoolsAddsPoolConsumers(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithPools("company"))
+
+	names := consumerNames(t, srv.URL())
+
+	for _, want := range []string{"worker-company_echo", "worker-default_echo"} {
+		if !slices.Contains(names, want) {
+			t.Fatalf("consumers = %v, want %s", names, want)
+		}
+	}
+}
+
+func TestWithPoolsInvalidPoolFailsTestNamingIt(t *testing.T) {
+	t.Parallel()
+	for _, pools := range [][]string{{"Bad"}, {"dup", "dup"}} {
+		ft := &fatalTB{TB: t}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			testkit.RunServer(ft, testkit.WithPools(pools...))
+		}()
+		<-done
+
+		if !strings.Contains(ft.msg, pools[0]) {
+			t.Fatalf("RunServer with pools %q: Fatalf message = %q, want one naming %s", pools, ft.msg, pools[0])
+		}
+	}
+}
+
+// fatalTB records the message of Fatalf and stops the goroutine that
+// called it, like testing.T, without failing the real test.
+type fatalTB struct {
+	testing.TB
+	msg string
+}
+
+func (f *fatalTB) Fatalf(format string, args ...any) {
+	f.msg = fmt.Sprintf(format, args...)
+	runtime.Goexit()
+}
+
+// consumerNames lists the consumers on JOBS.
+func consumerNames(t *testing.T, url string) []string {
+	t.Helper()
+	js, err := jetstream.New(connect(t, url))
+	if err != nil {
+		t.Fatalf("jetstream handle: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	stream, err := js.Stream(ctx, "JOBS")
+	if err != nil {
+		t.Fatalf("stream JOBS: %v", err)
+	}
+	var names []string
+	list := stream.ConsumerNames(ctx)
+	for name := range list.Name() {
+		names = append(names, name)
+	}
+	if err := list.Err(); err != nil {
+		t.Fatalf("list consumers: %v", err)
+	}
+	return names
 }
