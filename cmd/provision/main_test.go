@@ -54,6 +54,21 @@ func TestProvisionSecondRunReportsUnchangedAndExitsZero(t *testing.T) {
 	}
 }
 
+func TestProvisionReportsJobEventsSubjectsUpdateOnOldServer(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	createOldJobEvents(t, srv.URL())
+
+	code, stdout, stderr := runProvision(t, nil, "--nats-url", srv.URL())
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr: %s", code, stderr)
+	}
+	if want := "stream JOB_EVENTS update Subjects"; !strings.Contains(stdout, want+"\n") {
+		t.Fatalf("stdout = %q, want line %q", stdout, want)
+	}
+}
+
 func TestProvisionUnreachableURLExitsTwo(t *testing.T) {
 	t.Parallel()
 
