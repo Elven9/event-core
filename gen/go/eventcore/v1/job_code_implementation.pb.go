@@ -27,6 +27,7 @@ type CodeImplementationJob struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	WorkingDirectory string                 `protobuf:"bytes,1,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"` // absolute path on the agent's machine
 	PlanPath         string                 `protobuf:"bytes,2,opt,name=plan_path,json=planPath,proto3" json:"plan_path,omitempty"`                         // absolute path on the agent's machine
+	PiAgent          *PiAgentOptions        `protobuf:"bytes,3,opt,name=pi_agent,json=piAgent,proto3" json:"pi_agent,omitempty"`                            // unset: agent defaults
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -75,14 +76,22 @@ func (x *CodeImplementationJob) GetPlanPath() string {
 	return ""
 }
 
+func (x *CodeImplementationJob) GetPiAgent() *PiAgentOptions {
+	if x != nil {
+		return x.PiAgent
+	}
+	return nil
+}
+
 var File_eventcore_v1_job_code_implementation_proto protoreflect.FileDescriptor
 
 const file_eventcore_v1_job_code_implementation_proto_rawDesc = "" +
 	"\n" +
-	"*eventcore/v1/job_code_implementation.proto\x12\feventcore.v1\x1a\x1aeventcore/v1/options.proto\"~\n" +
+	"*eventcore/v1/job_code_implementation.proto\x12\feventcore.v1\x1a\x1aeventcore/v1/options.proto\x1a\x1beventcore/v1/pi_agent.proto\"\xb7\x01\n" +
 	"\x15CodeImplementationJob\x12+\n" +
 	"\x11working_directory\x18\x01 \x01(\tR\x10workingDirectory\x12\x1b\n" +
-	"\tplan_path\x18\x02 \x01(\tR\bplanPath:\x1b\xca\xf3\x18\x17\n" +
+	"\tplan_path\x18\x02 \x01(\tR\bplanPath\x127\n" +
+	"\bpi_agent\x18\x03 \x01(\v2\x1c.eventcore.v1.PiAgentOptionsR\apiAgent:\x1b\xca\xf3\x18\x17\n" +
 	"\x13code_implementation\x10\x01B>Z<github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1b\x06proto3"
 
 var (
@@ -100,13 +109,15 @@ func file_eventcore_v1_job_code_implementation_proto_rawDescGZIP() []byte {
 var file_eventcore_v1_job_code_implementation_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_eventcore_v1_job_code_implementation_proto_goTypes = []any{
 	(*CodeImplementationJob)(nil), // 0: eventcore.v1.CodeImplementationJob
+	(*PiAgentOptions)(nil),        // 1: eventcore.v1.PiAgentOptions
 }
 var file_eventcore_v1_job_code_implementation_proto_depIdxs = []int32{
-	0, // [0:0] is the sub-list for method output_type
-	0, // [0:0] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	1, // 0: eventcore.v1.CodeImplementationJob.pi_agent:type_name -> eventcore.v1.PiAgentOptions
+	1, // [1:1] is the sub-list for method output_type
+	1, // [1:1] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_eventcore_v1_job_code_implementation_proto_init() }
@@ -115,6 +126,7 @@ func file_eventcore_v1_job_code_implementation_proto_init() {
 		return
 	}
 	file_eventcore_v1_options_proto_init()
+	file_eventcore_v1_pi_agent_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

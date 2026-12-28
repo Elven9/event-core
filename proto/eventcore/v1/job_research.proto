@@ -3,6 +3,7 @@ syntax = "proto3";
 package eventcore.v1;
 
 import "eventcore/v1/options.proto";
+import "eventcore/v1/pi_agent.proto";
 
 option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
 
@@ -20,4 +21,5 @@ message ResearchJob {
   ResearchType type = 1;
   string working_directory = 2; // absolute path on the agent's machine
   string url = 3; // GitHub repo URL or arXiv paper URL
+  PiAgentOptions pi_agent = 4; // unset: agent defaults
 }
