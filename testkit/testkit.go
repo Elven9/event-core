@@ -123,7 +123,11 @@ func provision(t testing.TB, s *Server) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
 	defer cancel()
-	if _, err := topology.Apply(ctx, js, false); err != nil {
+	pools, err := topology.Pools(nil)
+	if err != nil {
+		t.Fatalf("testkit: provision: %v", err)
+	}
+	if _, err := topology.Apply(ctx, js, pools, false); err != nil {
 		t.Fatalf("testkit: provision: %v", err)
 	}
 }

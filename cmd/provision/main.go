@@ -61,14 +61,19 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return exitValidation
 	}
 
-	if err := topology.Validate(); err != nil {
+	pools, err := topology.Pools(nil)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
+		return exitValidation
+	}
+	if err := topology.Validate(pools); err != nil {
 		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
 		return exitValidation
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if err := provision(ctx, url, *dryRun, *timeout, stdout, stderr); err != nil {
+	if err := provision(ctx, url, pools, *dryRun, *timeout, stdout, stderr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
 		if errors.Is(err, topology.ErrUncoveredRoute) || errors.Is(err, topology.ErrInvalidKind) {
 			return exitValidation
@@ -78,7 +83,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	return exitOK
 }
 
-func provision(ctx context.Context, url string, dryRun bool, timeout time.Duration, stdout, stderr io.Writer) error {
+func provision(ctx context.Context, url string, pools []string, dryRun bool, timeout time.Duration, stdout, stderr io.Writer) error {
 	nc, err := nats.Connect(url, nats.Timeout(timeout), nats.Name("event-core-provision"))
 	if err != nil {
 		return fmt.Errorf("connect to %s: %w", url, err)
@@ -89,7 +94,7 @@ func provision(ctx context.Context, url string, dryRun bool, timeout time.Durati
 		return fmt.Errorf("jetstream: %w", err)
 	}
 
-	changes, err := topology.Apply(ctx, js, dryRun)
+	changes, err := topology.Apply(ctx, js, pools, dryRun)
 	for _, c := range changes {
 		line := c.Kind + " " + c.Name + " " + c.Action
 		if len(c.Diff) > 0 {
@@ -101,7 +106,7 @@ func provision(ctx context.Context, url string, dryRun bool, timeout time.Durati
 		return err
 	}
 
-	streams, consumers, err := topology.Unknown(ctx, js)
+	streams, consumers, err := topology.Unknown(ctx, js, pools)
 	if err != nil {
 		return err
 	}
