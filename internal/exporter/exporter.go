@@ -100,13 +100,13 @@ func New(logger *slog.Logger) *Exporter {
 		}, []string{"type"}),
 		jobs: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "eventcore_jobs_total",
-			Help: "Job lifecycle events, by kind and outcome.",
-		}, []string{"kind", "outcome"}),
+			Help: "Job lifecycle events, by kind, pool and outcome.",
+		}, []string{"kind", "pool", "outcome"}),
 		jobDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "eventcore_job_duration_seconds",
-			Help:    "Duration of finished job attempts, by kind and outcome.",
+			Help:    "Duration of finished job attempts, by kind, pool and outcome.",
 			Buckets: []float64{0.1, 1, 10, 60, 300, 900, 3600},
-		}, []string{"kind", "outcome"}),
+		}, []string{"kind", "pool", "outcome"}),
 		unrecognized: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "eventcore_unrecognized_messages_total",
 			Help: "Messages without a readable Ec-Type/Ec-Time header.",
@@ -173,17 +173,17 @@ func (e *Exporter) Handle(m *nats.Msg) {
 	case typeJobStarted:
 		var ev eventcorev1.JobStarted
 		if e.decode(m, meta, &ev) {
-			e.jobs.WithLabelValues(ev.GetKind(), outcomeStarted).Inc()
+			e.jobs.WithLabelValues(ev.GetKind(), ev.GetPool(), outcomeStarted).Inc()
 		}
 	case typeJobCompleted:
 		var ev eventcorev1.JobCompleted
 		if e.decode(m, meta, &ev) {
-			e.jobFinished(ev.GetKind(), outcomeCompleted, ev.GetDuration().AsDuration())
+			e.jobFinished(ev.GetKind(), ev.GetPool(), outcomeCompleted, ev.GetDuration().AsDuration())
 		}
 	case typeJobReviewRequested:
 		var ev eventcorev1.JobReviewRequested
 		if e.decode(m, meta, &ev) {
-			e.jobFinished(ev.GetKind(), outcomeReviewRequested, ev.GetDuration().AsDuration())
+			e.jobFinished(ev.GetKind(), ev.GetPool(), outcomeReviewRequested, ev.GetDuration().AsDuration())
 		}
 	case typeJobFailed:
 		var ev eventcorev1.JobFailed
@@ -192,7 +192,7 @@ func (e *Exporter) Handle(m *nats.Msg) {
 			if ev.GetWillRetry() {
 				outcome = outcomeRetry
 			}
-			e.jobFinished(ev.GetKind(), outcome, ev.GetDuration().AsDuration())
+			e.jobFinished(ev.GetKind(), ev.GetPool(), outcome, ev.GetDuration().AsDuration())
 		}
 	}
 }
@@ -206,9 +206,12 @@ func (e *Exporter) decode(m *nats.Msg, meta bus.Meta, ev proto.Message) bool {
 	return true
 }
 
-func (e *Exporter) jobFinished(kind, outcome string, d time.Duration) {
-	e.jobs.WithLabelValues(kind, outcome).Inc()
-	e.jobDuration.WithLabelValues(kind, outcome).Observe(d.Seconds())
+// jobFinished counts a finished job attempt and observes its duration.
+// The pool label is taken from the event as is: the client always sets
+// it and the pool name pattern keeps its cardinality bounded.
+func (e *Exporter) jobFinished(kind, pool, outcome string, d time.Duration) {
+	e.jobs.WithLabelValues(kind, pool, outcome).Inc()
+	e.jobDuration.WithLabelValues(kind, pool, outcome).Observe(d.Seconds())
 }
 
 // dropped reads the slow-consumer drop count of the subscription. It
