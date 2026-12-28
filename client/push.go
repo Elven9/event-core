@@ -20,7 +20,14 @@ import (
 const pushAckTimeout = 5 * time.Second
 
 // PushOption changes how Push publishes a job.
-type PushOption func(*pushOptions)
+type PushOption interface {
+	applyPush(o *pushOptions)
+}
+
+// pushOptionFunc is a PushOption that runs a function.
+type pushOptionFunc func(*pushOptions)
+
+func (f pushOptionFunc) applyPush(o *pushOptions) { f(o) }
 
 type pushOptions struct {
 	jobID      string
@@ -31,13 +38,13 @@ type pushOptions struct {
 // again within the dedup window (2 min) is accepted, but the job isn't
 // queued twice, so a push can be retried safely.
 func WithJobID(id string) PushOption {
-	return func(o *pushOptions) { o.jobID = id }
+	return pushOptionFunc(func(o *pushOptions) { o.jobID = id })
 }
 
 // WithAttributes sets the job's attributes, e.g. correlation IDs. They
 // are copied to the job's lifecycle events and aren't used for routing.
 func WithAttributes(a map[string]string) PushOption {
-	return func(o *pushOptions) { o.attributes = a }
+	return pushOptionFunc(func(o *pushOptions) { o.attributes = a })
 }
 
 // Push publishes a Job carrying payload and returns its ID. The kind
@@ -46,7 +53,7 @@ func WithAttributes(a map[string]string) PushOption {
 func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOption) (jobID string, err error) {
 	var o pushOptions
 	for _, opt := range opts {
-		opt(&o)
+		opt.applyPush(&o)
 	}
 	kind, err := bus.KindOf(payload)
 	if err != nil {

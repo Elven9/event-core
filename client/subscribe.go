@@ -43,7 +43,14 @@ const (
 const subscribeJobsStream = "JOBS"
 
 // SubscribeOption changes how Subscribe receives jobs.
-type SubscribeOption func(*subscribeOptions)
+type SubscribeOption interface {
+	applySubscribe(o *subscribeOptions)
+}
+
+// subscribeOptionFunc is a SubscribeOption that runs a function.
+type subscribeOptionFunc func(*subscribeOptions)
+
+func (f subscribeOptionFunc) applySubscribe(o *subscribeOptions) { f(o) }
 
 type subscribeOptions struct {
 	concurrency   int
@@ -56,27 +63,27 @@ type subscribeOptions struct {
 // once, meaning handed over but without Done, Fail or RequestReview.
 // Default 1, valid 1..256.
 func WithConcurrency(n int) SubscribeOption {
-	return func(o *subscribeOptions) { o.concurrency = n }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.concurrency = n })
 }
 
 // WithMaxRunTime sets how long a delivery may run before its context is
 // canceled and the attempt counts as failed. Default 1h; it must be
 // positive.
 func WithMaxRunTime(d time.Duration) SubscribeOption {
-	return func(o *subscribeOptions) { o.maxRunTime = d }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.maxRunTime = d })
 }
 
 // WithShutdownGrace sets how long unfinished deliveries may still call
 // Done, Fail or RequestReview after Subscribe's ctx is canceled.
 // Default 30s; it must not be negative.
 func WithShutdownGrace(d time.Duration) SubscribeOption {
-	return func(o *subscribeOptions) { o.shutdownGrace = d }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.shutdownGrace = d })
 }
 
 // WithWorkerID sets the worker ID reported in lifecycle events. Default
 // "<hostname>-<pid>"; it must not be empty.
 func WithWorkerID(id string) SubscribeOption {
-	return func(o *subscribeOptions) { o.workerID = id }
+	return subscribeOptionFunc(func(o *subscribeOptions) { o.workerID = id })
 }
 
 func newSubscribeOptions(opts []SubscribeOption) (subscribeOptions, error) {
@@ -87,7 +94,7 @@ func newSubscribeOptions(opts []SubscribeOption) (subscribeOptions, error) {
 		workerID:      defaultWorkerID(),
 	}
 	for _, opt := range opts {
-		opt(&o)
+		opt.applySubscribe(&o)
 	}
 	switch {
 	case o.concurrency < 1 || o.concurrency > maxSubscribeConcurrency:
