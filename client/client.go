@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -18,11 +20,25 @@ const (
 	defaultURL           = "nats://localhost:4222"
 	defaultMaxReconnects = -1
 	defaultReconnectWait = 2 * time.Second
+	// defaultWSPingInterval is short so that a dead link through a
+	// WebSocket proxy is found within about a minute.
+	defaultWSPingInterval   = 20 * time.Second
+	defaultNATSPingInterval = 2 * time.Minute
+)
+
+// Allowed range of Config.PingInterval.
+const (
+	minPingInterval = time.Second
+	maxPingInterval = 10 * time.Minute
 )
 
 // Config configures a connection.
 type Config struct {
-	URL string // default "nats://localhost:4222"
+	// URL is "nats://host:4222" (default "nats://localhost:4222"),
+	// "ws://host:port" or "wss://host[:port]" (port 443 when left out).
+	// Its scheme alone picks the transport; it is matched
+	// case-insensitively.
+	URL string
 	// Name is required; it is the NATS client name and the Ec-Source of
 	// every published event.
 	Name string
@@ -32,6 +48,12 @@ type Config struct {
 	MaxReconnects int
 	ReconnectWait time.Duration // default 2s
 	Logger        *slog.Logger  // default slog.Default()
+	// WebSocketHeaders are added to the HTTP upgrade request of every WebSocket
+	// connection attempt, reconnects included. Only allowed with ws:// or wss:// URLs.
+	WebSocketHeaders http.Header
+	// PingInterval is how often the client pings the server. Default: 20s for
+	// ws:// and wss:// URLs, 2m for nats://. Allowed: 1s..10m.
+	PingInterval time.Duration
 }
 
 // Conn is a connection to NATS. Create it with Connect and release it
@@ -53,12 +75,16 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 		return nil, fmt.Errorf("%w: Config.Name is empty", ErrInvalidOption)
 	}
 	cfg = withDefaults(cfg)
+	if err := validate(cfg); err != nil {
+		return nil, err
+	}
 	c := &Conn{cfg: cfg, logger: cfg.Logger, closed: make(chan struct{})}
 
 	opts := []nats.Option{
 		nats.Name(cfg.Name),
 		nats.MaxReconnects(cfg.MaxReconnects),
 		nats.ReconnectWait(cfg.ReconnectWait),
+		nats.PingInterval(cfg.PingInterval),
 		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
 			c.logger.Warn("client: disconnected from NATS", "name", cfg.Name, "error", err)
 		}),
@@ -73,6 +99,10 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 			c.logger.Error("client: NATS async error", attrs...)
 		}),
 		nats.ClosedHandler(func(*nats.Conn) { close(c.closed) }),
+	}
+	if len(cfg.WebSocketHeaders) > 0 {
+		// nats.go sends them in every handshake, reconnects included.
+		opts = append(opts, nats.WebSocketConnectionHeaders(cfg.WebSocketHeaders))
 	}
 	if deadline, ok := ctx.Deadline(); ok {
 		// The dial and handshake timeout; the select below also covers
@@ -134,7 +164,32 @@ func withDefaults(cfg Config) Config {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.Default()
 	}
+	if cfg.PingInterval == 0 {
+		cfg.PingInterval = defaultNATSPingInterval
+		if isWebSocketURL(cfg.URL) {
+			cfg.PingInterval = defaultWSPingInterval
+		}
+	}
 	return cfg
+}
+
+// validate checks the Config fields that depend on each other or have a
+// range, after defaults are applied.
+func validate(cfg Config) error {
+	if len(cfg.WebSocketHeaders) > 0 && !isWebSocketURL(cfg.URL) {
+		return fmt.Errorf("%w: Config.WebSocketHeaders need a ws:// or wss:// URL", ErrInvalidOption)
+	}
+	if cfg.PingInterval < minPingInterval || cfg.PingInterval > maxPingInterval {
+		return fmt.Errorf("%w: Config.PingInterval %s is outside %s..%s", ErrInvalidOption, cfg.PingInterval, minPingInterval, maxPingInterval)
+	}
+	return nil
+}
+
+// isWebSocketURL reports whether url has the ws or wss scheme, in any
+// case. nats.go picks the WebSocket transport by the same scheme.
+func isWebSocketURL(url string) bool {
+	scheme, _, ok := strings.Cut(url, "://")
+	return ok && (strings.EqualFold(scheme, "ws") || strings.EqualFold(scheme, "wss"))
 }
 
 // Close drains the connection: it waits for pending publishes and

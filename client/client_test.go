@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
@@ -25,6 +26,57 @@ func TestConnectWithEmptyNameReturnsErrInvalidOption(t *testing.T) {
 	_, err := client.Connect(ctxTimeout(t), client.Config{URL: srv.URL()})
 	if !errors.Is(err, client.ErrInvalidOption) {
 		t.Fatalf("Connect() error = %v, want ErrInvalidOption", err)
+	}
+}
+
+func TestConnectWithWebSocketHeadersAndNonWebSocketURLReturnsErrInvalidOption(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	headers := http.Header{"CF-Access-Client-Id": {"id"}}
+	tests := []struct {
+		name string
+		url  string
+	}{
+		{"nats url", srv.URL()},
+		{"default url", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := client.Connect(ctxTimeout(t), client.Config{URL: tt.url, Name: "test", WebSocketHeaders: headers})
+			if !errors.Is(err, client.ErrInvalidOption) {
+				t.Fatalf("Connect() error = %v, want ErrInvalidOption", err)
+			}
+		})
+	}
+}
+
+func TestConnectWithPingIntervalOutOfRangeReturnsErrInvalidOption(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	for _, d := range []time.Duration{-time.Second, 500 * time.Millisecond, 11 * time.Minute} {
+		t.Run(d.String(), func(t *testing.T) {
+			t.Parallel()
+			_, err := client.Connect(ctxTimeout(t), client.Config{URL: srv.URL(), Name: "test", PingInterval: d})
+			if !errors.Is(err, client.ErrInvalidOption) {
+				t.Fatalf("Connect() error = %v, want ErrInvalidOption", err)
+			}
+		})
+	}
+}
+
+func TestConnectWithPingIntervalAtRangeBoundsConnects(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	for _, d := range []time.Duration{time.Second, 10 * time.Minute} {
+		t.Run(d.String(), func(t *testing.T) {
+			t.Parallel()
+			conn, err := client.Connect(ctxTimeout(t), client.Config{URL: srv.URL(), Name: "test", PingInterval: d})
+			if err != nil {
+				t.Fatalf("Connect() error = %v", err)
+			}
+			_ = conn.Close()
+		})
 	}
 }
 

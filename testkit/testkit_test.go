@@ -2,6 +2,7 @@ package testkit_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,5 +172,53 @@ func TestRunServerProvisionsStreamsAndConsumers(t *testing.T) {
 	}
 	if _, err := js.Consumer(ctx, "JOBS", "worker-echo"); err != nil {
 		t.Fatalf("consumer worker-echo on JOBS: %v", err)
+	}
+}
+
+func TestWithWebSocketAcceptsWebSocketClients(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithWebSocket())
+	url := srv.WebSocketURL()
+
+	const prefix = "ws://127.0.0.1:"
+	if len(url) <= len(prefix) || !strings.HasPrefix(url, prefix) {
+		t.Fatalf("WebSocketURL() = %q, want prefix %q and a port", url, prefix)
+	}
+	nc := connect(t, url)
+	if err := nc.Flush(); err != nil {
+		t.Fatalf("flush over WebSocket: %v", err)
+	}
+}
+
+func TestWithWebSocketKeepsTCPListener(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithWebSocket())
+
+	if err := connect(t, srv.URL()).Flush(); err != nil {
+		t.Fatalf("flush over TCP: %v", err)
+	}
+}
+
+func TestWebSocketURLWithoutWithWebSocketIsEmpty(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+
+	if url := srv.WebSocketURL(); url != "" {
+		t.Errorf("WebSocketURL() = %q, want empty without WithWebSocket", url)
+	}
+}
+
+func TestRestartKeepsWebSocketURL(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology(), testkit.WithWebSocket())
+	url := srv.WebSocketURL()
+
+	srv.Restart(t)
+
+	if got := srv.WebSocketURL(); got != url {
+		t.Errorf("WebSocketURL after restart = %q, want %q", got, url)
+	}
+	if err := connect(t, url).Flush(); err != nil {
+		t.Fatalf("flush over WebSocket after restart: %v", err)
 	}
 }

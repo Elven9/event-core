@@ -33,6 +33,7 @@ var (
 	// ErrNilError means Fail was called with a nil error.
 	ErrNilError = errors.New("client: Fail called with nil error")
 	// ErrInvalidOption means a Config field or an option is invalid, e.g.
-	// an empty Name.
+	// an empty Name, WebSocketHeaders with a URL that isn't ws:// or
+	// wss://, or a PingInterval outside 1s..10m.
 	ErrInvalidOption = errors.New("client: invalid option")
 )
