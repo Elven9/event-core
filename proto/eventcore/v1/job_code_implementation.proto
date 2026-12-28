@@ -3,6 +3,7 @@ syntax = "proto3";
 package eventcore.v1;
 
 import "eventcore/v1/options.proto";
+import "eventcore/v1/pi_agent.proto";
 
 option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
 
@@ -15,4 +16,5 @@ message CodeImplementationJob {
   };
   string working_directory = 1; // absolute path on the agent's machine
   string plan_path = 2; // absolute path on the agent's machine
+  PiAgentOptions pi_agent = 3; // unset: agent defaults
 }
