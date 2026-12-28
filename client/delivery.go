@@ -209,8 +209,8 @@ func (d *Delivery[T]) Fail(err error) error {
 	return nil
 }
 
-// recordFailure publishes JobFailed (best effort) and naks with delay
-// or terminates the message.
+// recordFailure hands JobFailed to the outbox and naks with delay or
+// terminates the message.
 func (d *Delivery[T]) recordFailure(reason string, willRetry bool, delay time.Duration) error {
 	d.sub.publishJobFailed(&eventcorev1.JobFailed{
 		JobId:      d.Job.ID,
@@ -221,7 +221,7 @@ func (d *Delivery[T]) recordFailure(reason string, willRetry bool, delay time.Du
 		Reason:     truncateReason(reason),
 		WillRetry:  willRetry,
 		Attributes: d.Job.Attributes,
-	}, d.log)
+	})
 	if willRetry {
 		return d.msg.NakWithDelay(delay)
 	}

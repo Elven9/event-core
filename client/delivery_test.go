@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -147,6 +148,28 @@ func TestFailOnLastAttemptTerminatesJob(t *testing.T) {
 	}
 	w.waitJobsEmpty(t)
 	expectNoDelivery(t, ch, 2*testAckWait)
+}
+
+func TestFailWhileServerUnreachableStoresJobFailedAfterReconnect(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo", 5)
+	id := w.push(t)
+	d := receive(t, w.subscribe(t))
+	w.cut(t)
+
+	if err := d.Fail(errors.New("boom")); err != nil {
+		t.Fatalf("Fail() error = %v", err)
+	}
+	w.proxy.restore()
+
+	var failed eventcorev1.JobFailed
+	w.waitEvent(t, "job.failed.echo", &failed)
+	if failed.GetJobId() != id || failed.GetReason() != "boom" || !failed.GetWillRetry() {
+		t.Fatalf("JobFailed = %v, want job_id %s, reason boom, will_retry true", &failed, id)
+	}
+	if !w.logs.has(slog.LevelWarn, "queued for retry", id) {
+		t.Fatalf("logs = %v, want JobFailed queued in the outbox for retry", w.logs.lines())
+	}
 }
 
 func TestDoneWhenJobCompletedNotPublishedReturnsErrNotRecordedAndRedelivers(t *testing.T) {
