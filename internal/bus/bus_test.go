@@ -158,6 +158,7 @@ func TestRoutesListsJobEvents(t *testing.T) {
 		{Type: "eventcore.v1.Job", Subject: "job.run.{kind}", Stream: "JOBS"},
 		{Type: "eventcore.v1.JobCompleted", Subject: "job.completed.{kind}", Stream: "JOB_EVENTS"},
 		{Type: "eventcore.v1.JobFailed", Subject: "job.failed.{kind}", Stream: "JOB_EVENTS"},
+		{Type: "eventcore.v1.JobReviewRequested", Subject: "job.review_requested.{kind}", Stream: "JOB_EVENTS"},
 		{Type: "eventcore.v1.JobStarted", Subject: "job.started.{kind}", Stream: "JOB_EVENTS"},
 	}
 	got := bus.Routes()
@@ -184,6 +185,23 @@ func TestJobKindsContainsEchoWithDefaultMaxAttempts(t *testing.T) {
 		}
 	}
 	t.Fatalf("JobKinds() = %+v, want it to contain %+v", bus.JobKinds(), want)
+}
+
+func TestJobKindsContainsAgentJobKinds(t *testing.T) {
+	t.Parallel()
+	want := []bus.JobKind{
+		{Kind: "code_implementation", PayloadType: "eventcore.v1.CodeImplementationJob", MaxAttempts: 1},
+		{Kind: "research", PayloadType: "eventcore.v1.ResearchJob", MaxAttempts: 5},
+	}
+	got := make(map[string]bus.JobKind)
+	for _, k := range bus.JobKinds() {
+		got[k.Kind] = k
+	}
+	for _, w := range want {
+		if k, ok := got[w.Kind]; !ok || k != w {
+			t.Fatalf("JobKinds() %s = %+v (found %v), want %+v", w.Kind, k, ok, w)
+		}
+	}
 }
 
 func TestKindOfReturnsEchoKind(t *testing.T) {

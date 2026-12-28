@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+import "eventcore/v1/options.proto";
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// CodeImplementationJob asks an agent to implement a plan in a working
+// directory.
+message CodeImplementationJob {
+  option (job) = {
+    kind: "code_implementation"
+    max_attempts: 1
+  };
+  string working_directory = 1; // absolute path on the agent's machine
+  string plan_path = 2; // absolute path on the agent's machine
+}

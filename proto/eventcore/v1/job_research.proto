@@ -1,0 +1,23 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+import "eventcore/v1/options.proto";
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// ResearchType is what a ResearchJob studies.
+enum ResearchType {
+  RESEARCH_TYPE_UNSPECIFIED = 0;
+  RESEARCH_TYPE_GITHUB_REPO = 1;
+  RESEARCH_TYPE_ARXIV_PAPER = 2;
+}
+
+// ResearchJob asks an agent to research a GitHub repository or an arXiv
+// paper in a working directory.
+message ResearchJob {
+  option (job) = {kind: "research"}; // max_attempts default: 5
+  ResearchType type = 1;
+  string working_directory = 2; // absolute path on the agent's machine
+  string url = 3; // GitHub repo URL or arXiv paper URL
+}

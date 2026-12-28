@@ -66,3 +66,19 @@ message JobFailed {
   bool will_retry = 7;
   map<string, string> attributes = 8; // copied from Job
 }
+
+// JobReviewRequested reports that an attempt ended by asking for a human
+// review.
+message JobReviewRequested {
+  option (event) = {
+    subject: "job.review_requested.{kind}"
+    stream: "JOB_EVENTS"
+  };
+  string job_id = 1;
+  string kind = 2;
+  uint32 attempt = 3;
+  string worker_id = 4;
+  google.protobuf.Duration duration = 5; // time from handing the job over to RequestReview
+  repeated ObjectRef results = 6; // what to review
+  map<string, string> attributes = 7; // copied from Job
+}
