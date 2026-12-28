@@ -39,13 +39,13 @@ func TestApplyOnEmptyServerCreatesEverything(t *testing.T) {
 			t.Fatalf("stream %s config = %+v, want %+v", want.Name, got, want)
 		}
 	}
-	c, err := js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err := js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
-	if got := c.CachedInfo().Config; got.FilterSubject != "job.run.echo" || got.MaxDeliver != 5 ||
+	if got := c.CachedInfo().Config; got.FilterSubject != "job.run.default.echo" || got.MaxDeliver != 5 ||
 		got.AckWait != 30*time.Second || got.MaxAckPending != 1000 || got.AckPolicy != jetstream.AckExplicitPolicy {
-		t.Fatalf("consumer worker-echo config = %+v", got)
+		t.Fatalf("consumer worker-default_echo config = %+v", got)
 	}
 }
 
@@ -101,9 +101,9 @@ func TestApplyCreatesCodeImplementationConsumerWithMaxDeliverOne(t *testing.T) {
 
 	apply(ctx, t, js)
 
-	got := consumerConfig(ctx, t, js, "worker-code_implementation")
-	if got.FilterSubject != "job.run.code_implementation" || got.MaxDeliver != 1 {
-		t.Fatalf("consumer worker-code_implementation config = %+v, want filter job.run.code_implementation and MaxDeliver 1", got)
+	got := consumerConfig(ctx, t, js, "worker-default_code_implementation")
+	if got.FilterSubject != "job.run.default.code_implementation" || got.MaxDeliver != 1 {
+		t.Fatalf("consumer worker-default_code_implementation config = %+v, want filter job.run.default.code_implementation and MaxDeliver 1", got)
 	}
 }
 
@@ -113,9 +113,9 @@ func TestApplyCreatesResearchConsumerWithMaxDeliverFive(t *testing.T) {
 
 	apply(ctx, t, js)
 
-	got := consumerConfig(ctx, t, js, "worker-research")
-	if got.FilterSubject != "job.run.research" || got.MaxDeliver != 5 {
-		t.Fatalf("consumer worker-research config = %+v, want filter job.run.research and MaxDeliver 5", got)
+	got := consumerConfig(ctx, t, js, "worker-default_research")
+	if got.FilterSubject != "job.run.default.research" || got.MaxDeliver != 5 {
+		t.Fatalf("consumer worker-default_research config = %+v, want filter job.run.default.research and MaxDeliver 5", got)
 	}
 }
 
@@ -142,9 +142,9 @@ func TestApplyUpdatesConsumerWhenMaxAttemptsChange(t *testing.T) {
 	t.Parallel()
 	ctx, js := emptyServer(t)
 	apply(ctx, t, js)
-	c, err := js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err := js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
 	cfg := c.CachedInfo().Config
 	cfg.MaxDeliver = 3
@@ -154,15 +154,15 @@ func TestApplyUpdatesConsumerWhenMaxAttemptsChange(t *testing.T) {
 
 	changes := apply(ctx, t, js)
 
-	if got := find(t, changes, "consumer", "worker-echo"); got.Action != "update" || !slices.Equal(got.Diff, []string{"MaxDeliver"}) {
-		t.Fatalf("worker-echo change = %+v, want update of MaxDeliver", got)
+	if got := find(t, changes, "consumer", "worker-default_echo"); got.Action != "update" || !slices.Equal(got.Diff, []string{"MaxDeliver"}) {
+		t.Fatalf("worker-default_echo change = %+v, want update of MaxDeliver", got)
 	}
-	c, err = js.Consumer(ctx, "JOBS", "worker-echo")
+	c, err = js.Consumer(ctx, "JOBS", "worker-default_echo")
 	if err != nil {
-		t.Fatalf("consumer worker-echo: %v", err)
+		t.Fatalf("consumer worker-default_echo: %v", err)
 	}
 	if got := c.CachedInfo().Config.MaxDeliver; got != 5 {
-		t.Fatalf("worker-echo MaxDeliver = %d after Apply, want 5", got)
+		t.Fatalf("worker-default_echo MaxDeliver = %d after Apply, want 5", got)
 	}
 }
 
@@ -295,7 +295,7 @@ func assertAllActions(t *testing.T, changes []topology.Change, action string) {
 			t.Fatalf("change %+v, want action %q without diff", c, action)
 		}
 	}
-	find(t, changes, "consumer", "worker-echo")
+	find(t, changes, "consumer", "worker-default_echo")
 }
 
 func find(t *testing.T, changes []topology.Change, kind, name string) topology.Change {

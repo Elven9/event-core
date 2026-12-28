@@ -28,7 +28,7 @@ func TestProvisionOnEmptyServerCreatesAndExitsZero(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", code, stderr)
 	}
-	for _, want := range []string{"stream JOBS create", "stream JOB_EVENTS create", "consumer worker-echo create"} {
+	for _, want := range []string{"stream JOBS create", "stream JOB_EVENTS create", "consumer worker-default_echo create"} {
 		if !strings.Contains(stdout, want+"\n") {
 			t.Fatalf("stdout = %q, want line %q", stdout, want)
 		}
@@ -47,7 +47,7 @@ func TestProvisionSecondRunReportsUnchangedAndExitsZero(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit code = %d, want 0; stderr: %s", code, stderr)
 	}
-	for _, want := range []string{"stream JOBS unchanged", "stream JOB_EVENTS unchanged", "consumer worker-echo unchanged"} {
+	for _, want := range []string{"stream JOBS unchanged", "stream JOB_EVENTS unchanged", "consumer worker-default_echo unchanged"} {
 		if !strings.Contains(stdout, want+"\n") {
 			t.Fatalf("stdout = %q, want line %q", stdout, want)
 		}

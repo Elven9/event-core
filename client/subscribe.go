@@ -38,7 +38,8 @@ const (
 	subscribeRetryWait = time.Second
 )
 
-// subscribeJobsStream is the stream every worker-<kind> consumer lives on.
+// subscribeJobsStream is the stream every worker-<pool>_<kind> consumer
+// lives on.
 const subscribeJobsStream = "JOBS"
 
 // SubscribeOption changes how Subscribe receives jobs.
@@ -123,9 +124,9 @@ type subscription struct {
 }
 
 // Subscribe receives jobs of the kind declared on T from the existing
-// consumer worker-<kind>; it never creates or changes consumers. Each
-// job is handed over as a Delivery, to be finished with Done, Fail or
-// RequestReview.
+// consumer worker-default_<kind>; it never creates or changes
+// consumers. Each job is handed over as a Delivery, to be finished with
+// Done, Fail or RequestReview.
 //
 // At most Concurrency deliveries are unfinished at once. The channel is
 // closed when ctx is canceled and pulling has stopped; unfinished
@@ -142,7 +143,7 @@ func Subscribe[T proto.Message](ctx context.Context, c *Conn, opts ...SubscribeO
 	if err != nil {
 		return nil, fmt.Errorf("client: subscribe %s: %w", kind.Kind, err)
 	}
-	durable := "worker-" + kind.Kind
+	durable := bus.ConsumerName(bus.DefaultPool, kind.Kind)
 	cons, err := c.js.Consumer(ctx, subscribeJobsStream, durable)
 	if err != nil {
 		if errors.Is(err, jetstream.ErrConsumerNotFound) || errors.Is(err, jetstream.ErrStreamNotFound) {

@@ -48,7 +48,7 @@ func TestPushStoresJobWithPayloadAndSource(t *testing.T) {
 		t.Fatalf("Push() error = %v", err)
 	}
 
-	msg, err := stream.GetLastMsgForSubject(ctxTimeout(t), "job.run.echo")
+	msg, err := stream.GetLastMsgForSubject(ctxTimeout(t), "job.run.default.echo")
 	if err != nil {
 		t.Fatalf("get stored job: %v", err)
 	}
@@ -112,7 +112,7 @@ func TestPushWithoutAckReturnsErrPublishTimeout(t *testing.T) {
 	nc, _ := rawConn(t, srv)
 	// A plain subscriber takes the publish but never acks it, so the
 	// client waits for an ack until the ctx deadline.
-	if _, err := nc.SubscribeSync("job.run.echo"); err != nil {
+	if _, err := nc.SubscribeSync("job.run.default.echo"); err != nil {
 		t.Fatalf("subscribe: %v", err)
 	}
 	if err := nc.Flush(); err != nil {
