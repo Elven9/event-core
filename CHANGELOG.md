@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.2.0](https://github.com/Elven9/event-core/compare/v0.1.0...v0.2.0) (2026-12-28)
+
+
+### Features
+
+* **client:** add Delivery.RequestReview ([5c6087a](https://github.com/Elven9/event-core/commit/5c6087a4219258459fa0a722cc3704b85d6d7d1c))
+* **client:** stream review requests in Watch ([ebe94d4](https://github.com/Elven9/event-core/commit/ebe94d489b9cf5921a00d25beb4ae2e467419b0e))
+* **exporter:** count review requests as a job outcome ([5dfb5bc](https://github.com/Elven9/event-core/commit/5dfb5bcd24af975b95b99a78a2ad1c5f7ff40a86))
+* **schema:** add agent job payloads and JobReviewRequested ([05e1c32](https://github.com/Elven9/event-core/commit/05e1c32c5fec8056732131cb089462aa4525a5ed))
+
+
+### Bug Fixes
+
+* **client:** return ErrExpired right after MaxRunTime passes ([84c0f32](https://github.com/Elven9/event-core/commit/84c0f32315b2fd4fadd5e40d29f899659d766140))
+* **topology:** cover job.review_requested subjects in JOB_EVENTS ([53deb1c](https://github.com/Elven9/event-core/commit/53deb1c120606dff4b20739a7fbad916cb13bc66))
+
 ## 0.1.0 (2026-12-26)
 
 
