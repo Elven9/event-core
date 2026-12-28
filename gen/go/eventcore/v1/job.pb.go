@@ -32,6 +32,7 @@ type Job struct {
 	Payload       []byte                 `protobuf:"bytes,4,opt,name=payload,proto3" json:"payload,omitempty"`                            // payload message, proto-encoded
 	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
 	Attributes    map[string]string      `protobuf:"bytes,6,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // e.g. correlation IDs; not used for routing
+	Pool          string                 `protobuf:"bytes,7,opt,name=pool,proto3" json:"pool,omitempty"`                                                                                       // worker pool, e.g. "default", "company"
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -108,6 +109,13 @@ func (x *Job) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *Job) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 // JobStarted reports that a worker started an attempt of a job.
 type JobStarted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -116,6 +124,7 @@ type JobStarted struct {
 	Attempt       uint32                 `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"` // 1-based
 	WorkerId      string                 `protobuf:"bytes,4,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	Attributes    map[string]string      `protobuf:"bytes,5,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // copied from Job, for correlation by watchers
+	Pool          string                 `protobuf:"bytes,6,opt,name=pool,proto3" json:"pool,omitempty"`                                                                                       // copied from Job
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -185,6 +194,13 @@ func (x *JobStarted) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *JobStarted) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 // JobCompleted reports that an attempt of a job succeeded.
 type JobCompleted struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -195,6 +211,7 @@ type JobCompleted struct {
 	Duration      *durationpb.Duration   `protobuf:"bytes,5,opt,name=duration,proto3" json:"duration,omitempty"` // time from handing the job over to Done
 	Results       []*ObjectRef           `protobuf:"bytes,6,rep,name=results,proto3" json:"results,omitempty"`
 	Attributes    map[string]string      `protobuf:"bytes,7,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // copied from Job
+	Pool          string                 `protobuf:"bytes,8,opt,name=pool,proto3" json:"pool,omitempty"`                                                                                       // copied from Job
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -278,6 +295,13 @@ func (x *JobCompleted) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *JobCompleted) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 // JobFailed reports that an attempt of a job failed.
 type JobFailed struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -289,6 +313,7 @@ type JobFailed struct {
 	Reason        string                 `protobuf:"bytes,6,opt,name=reason,proto3" json:"reason,omitempty"` // error text, at most 1024 bytes
 	WillRetry     bool                   `protobuf:"varint,7,opt,name=will_retry,json=willRetry,proto3" json:"will_retry,omitempty"`
 	Attributes    map[string]string      `protobuf:"bytes,8,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // copied from Job
+	Pool          string                 `protobuf:"bytes,9,opt,name=pool,proto3" json:"pool,omitempty"`                                                                                       // copied from Job
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -379,6 +404,13 @@ func (x *JobFailed) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *JobFailed) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 // JobReviewRequested reports that an attempt ended by asking for a human
 // review.
 type JobReviewRequested struct {
@@ -390,6 +422,7 @@ type JobReviewRequested struct {
 	Duration      *durationpb.Duration   `protobuf:"bytes,5,opt,name=duration,proto3" json:"duration,omitempty"`                                                                               // time from handing the job over to RequestReview
 	Results       []*ObjectRef           `protobuf:"bytes,6,rep,name=results,proto3" json:"results,omitempty"`                                                                                 // what to review
 	Attributes    map[string]string      `protobuf:"bytes,7,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // copied from Job
+	Pool          string                 `protobuf:"bytes,8,opt,name=pool,proto3" json:"pool,omitempty"`                                                                                       // copied from Job
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -473,11 +506,18 @@ func (x *JobReviewRequested) GetAttributes() map[string]string {
 	return nil
 }
 
+func (x *JobReviewRequested) GetPool() string {
+	if x != nil {
+		return x.Pool
+	}
+	return ""
+}
+
 var File_eventcore_v1_job_proto protoreflect.FileDescriptor
 
 const file_eventcore_v1_job_proto_rawDesc = "" +
 	"\n" +
-	"\x16eventcore/v1/job.proto\x12\feventcore.v1\x1a\x19eventcore/v1/common.proto\x1a\x1aeventcore/v1/options.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xbf\x02\n" +
+	"\x16eventcore/v1/job.proto\x12\feventcore.v1\x1a\x19eventcore/v1/common.proto\x1a\x1aeventcore/v1/options.proto\x1a\x1egoogle/protobuf/duration.proto\x1a\x1fgoogle/protobuf/timestamp.proto\"\xda\x02\n" +
 	"\x03Job\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12!\n" +
@@ -487,11 +527,12 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12A\n" +
 	"\n" +
 	"attributes\x18\x06 \x03(\v2!.eventcore.v1.Job.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04pool\x18\a \x01(\tR\x04pool\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:\x1a\xc2\xf3\x18\x16\n" +
-	"\x0ejob.run.{kind}\x12\x04JOBS\"\x9d\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:!\xc2\xf3\x18\x1d\n" +
+	"\x15job.run.{pool}.{kind}\x12\x04JOBS\"\xb1\x02\n" +
 	"\n" +
 	"JobStarted\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
@@ -500,12 +541,13 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"\tworker_id\x18\x04 \x01(\tR\bworkerId\x12H\n" +
 	"\n" +
 	"attributes\x18\x05 \x03(\v2(.eventcore.v1.JobStarted.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04pool\x18\x06 \x01(\tR\x04pool\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:$\xc2\xf3\x18 \n" +
 	"\x12job.started.{kind}\x12\n" +
-	"JOB_EVENTS\"\x8d\x03\n" +
+	"JOB_EVENTS\"\xa1\x03\n" +
 	"\fJobCompleted\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
@@ -515,12 +557,13 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"\aresults\x18\x06 \x03(\v2\x17.eventcore.v1.ObjectRefR\aresults\x12J\n" +
 	"\n" +
 	"attributes\x18\a \x03(\v2*.eventcore.v1.JobCompleted.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04pool\x18\b \x01(\tR\x04pool\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:&\xc2\xf3\x18\"\n" +
 	"\x14job.completed.{kind}\x12\n" +
-	"JOB_EVENTS\"\x88\x03\n" +
+	"JOB_EVENTS\"\x9c\x03\n" +
 	"\tJobFailed\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
@@ -532,12 +575,13 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"will_retry\x18\a \x01(\bR\twillRetry\x12G\n" +
 	"\n" +
 	"attributes\x18\b \x03(\v2'.eventcore.v1.JobFailed.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04pool\x18\t \x01(\tR\x04pool\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:#\xc2\xf3\x18\x1f\n" +
 	"\x11job.failed.{kind}\x12\n" +
-	"JOB_EVENTS\"\xa0\x03\n" +
+	"JOB_EVENTS\"\xb4\x03\n" +
 	"\x12JobReviewRequested\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
@@ -547,7 +591,8 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"\aresults\x18\x06 \x03(\v2\x17.eventcore.v1.ObjectRefR\aresults\x12P\n" +
 	"\n" +
 	"attributes\x18\a \x03(\v20.eventcore.v1.JobReviewRequested.AttributesEntryR\n" +
-	"attributes\x1a=\n" +
+	"attributes\x12\x12\n" +
+	"\x04pool\x18\b \x01(\tR\x04pool\x1a=\n" +
 	"\x0fAttributesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:-\xc2\xf3\x18)\n" +

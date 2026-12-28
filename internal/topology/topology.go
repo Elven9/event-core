@@ -91,8 +91,8 @@ func Consumers() []jetstream.ConsumerConfig {
 	consumers := make([]jetstream.ConsumerConfig, 0, len(kinds))
 	for _, k := range kinds {
 		consumers = append(consumers, jetstream.ConsumerConfig{
-			Durable:       "worker-" + k.Kind,
-			FilterSubject: "job.run." + k.Kind,
+			Durable:       bus.ConsumerName(bus.DefaultPool, k.Kind),
+			FilterSubject: bus.JobSubject(bus.DefaultPool, k.Kind),
 			AckPolicy:     jetstream.AckExplicitPolicy,
 			AckWait:       30 * time.Second,
 			MaxDeliver:    k.MaxAttempts,

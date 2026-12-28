@@ -13,8 +13,8 @@ var (
 	// Use a payload type from eventcorev1. It is the same value as the
 	// internal bus error, so errors.Is matches either way.
 	ErrNotAJob = bus.ErrNotAJob
-	// ErrNoConsumer means the consumer worker-<kind> doesn't exist. Run
-	// cmd/provision.
+	// ErrNoConsumer means the consumer worker-<pool>_<kind> doesn't
+	// exist. Run cmd/provision.
 	ErrNoConsumer = errors.New("client: consumer does not exist")
 	// ErrNoStream means no stream stores the job's subject. Run
 	// cmd/provision.

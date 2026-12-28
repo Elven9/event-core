@@ -170,8 +170,8 @@ func TestRunServerProvisionsStreamsAndConsumers(t *testing.T) {
 			t.Fatalf("stream %s: %v", name, err)
 		}
 	}
-	if _, err := js.Consumer(ctx, "JOBS", "worker-echo"); err != nil {
-		t.Fatalf("consumer worker-echo on JOBS: %v", err)
+	if _, err := js.Consumer(ctx, "JOBS", "worker-default_echo"); err != nil {
+		t.Fatalf("consumer worker-default_echo on JOBS: %v", err)
 	}
 }
 

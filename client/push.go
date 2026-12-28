@@ -71,6 +71,7 @@ func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOptio
 		Payload:     body,
 		CreatedAt:   timestamppb.Now(),
 		Attributes:  o.attributes,
+		Pool:        bus.DefaultPool,
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, pushAckTimeout)
