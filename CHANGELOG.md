@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.3.0](https://github.com/Elven9/event-core/compare/v0.2.0...v0.3.0) (2026-12-28)
+
+
+### Features
+
+* **client:** add an outbox that retries outcome events ([f38b854](https://github.com/Elven9/event-core/commit/f38b85403bd3f88f63bf8a0ebbef6306516e1e56))
+* **client:** connect over WebSocket with headers and ping interval ([9f4d74e](https://github.com/Elven9/event-core/commit/9f4d74e39a3e90b6da0228c3b86f354cf6e4e27d))
+* **client:** publish JobFailed when a delivery's heartbeats run out ([9844722](https://github.com/Elven9/event-core/commit/9844722a27b8a38d07d76baae911bc79bcc831bf))
+* **client:** queue Done/RequestReview events on the last attempt ([7f90e86](https://github.com/Elven9/event-core/commit/7f90e86f5b514669c5542cdc44ed97345e56af02))
+* **client:** route every JobFailed through the outbox ([721e4d8](https://github.com/Elven9/event-core/commit/721e4d867ecd9fcf0cfcee1a0ed53cd625c49435))
+* **deploy:** expose NATS WebSocket listener on port 8080 ([7401945](https://github.com/Elven9/event-core/commit/74019450ad62a733e3f453a556461c1a4e51ac67))
+* **testkit:** add WithWebSocket and Server.WebSocketURL ([b7c5e68](https://github.com/Elven9/event-core/commit/b7c5e68ade6a9c29c0454472adeb38eeedb477ea))
+
 ## [0.2.0](https://github.com/Elven9/event-core/compare/v0.1.0...v0.2.0) (2026-12-28)
 
 
