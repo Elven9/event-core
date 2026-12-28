@@ -35,9 +35,11 @@ const (
 	JobStartedEvent JobEventType = iota + 1
 	JobCompletedEvent
 	JobFailedEvent
+	JobReviewRequestedEvent
 )
 
-// String returns the type's subject token: started, completed or failed.
+// String returns the type's subject token: started, completed, failed
+// or review_requested.
 func (t JobEventType) String() string {
 	switch t {
 	case JobStartedEvent:
@@ -46,6 +48,8 @@ func (t JobEventType) String() string {
 		return "completed"
 	case JobFailedEvent:
 		return "failed"
+	case JobReviewRequestedEvent:
+		return "review_requested"
 	default:
 		return fmt.Sprintf("JobEventType(%d)", int(t))
 	}
@@ -59,9 +63,10 @@ type JobEvent struct {
 	Source string
 	Type   JobEventType
 	// Exactly one is set, matching Type.
-	Started   *eventcorev1.JobStarted
-	Completed *eventcorev1.JobCompleted
-	Failed    *eventcorev1.JobFailed
+	Started         *eventcorev1.JobStarted
+	Completed       *eventcorev1.JobCompleted
+	Failed          *eventcorev1.JobFailed
+	ReviewRequested *eventcorev1.JobReviewRequested
 }
 
 // WatchOption changes what Watch streams and from where.
@@ -69,7 +74,7 @@ type WatchOption func(*watchOptions)
 
 type watchOptions struct {
 	kinds     []string
-	types     []JobEventType // nil = all three
+	types     []JobEventType // nil = all four
 	policy    jetstream.DeliverPolicy
 	startSeq  uint64
 	startTime time.Time
@@ -101,7 +106,7 @@ func WatchKind[T proto.Message]() WatchOption {
 }
 
 // WatchTypes limits Watch to the given event types; by default it
-// streams all three. An unknown type, or none, makes Watch return
+// streams all four. An unknown type, or none, makes Watch return
 // ErrInvalidOption.
 func WatchTypes(types ...JobEventType) WatchOption {
 	return func(o *watchOptions) {
@@ -111,7 +116,7 @@ func WatchTypes(types ...JobEventType) WatchOption {
 		}
 		o.types = o.types[:0]
 		for _, t := range types {
-			if t < JobStartedEvent || t > JobFailedEvent {
+			if t < JobStartedEvent || t > JobReviewRequestedEvent {
 				o.fail(fmt.Errorf("%w: unknown job event type %d", ErrInvalidOption, int(t)))
 				return
 			}
@@ -163,7 +168,7 @@ func WithBuffer(n int) WatchOption {
 func (o *watchOptions) filterSubjects() []string {
 	types := o.types
 	if len(types) == 0 {
-		types = []JobEventType{JobStartedEvent, JobCompletedEvent, JobFailedEvent}
+		types = []JobEventType{JobStartedEvent, JobCompletedEvent, JobFailedEvent, JobReviewRequestedEvent}
 	}
 	kinds := o.kinds
 	if len(kinds) == 0 {
@@ -332,9 +337,10 @@ func (w *watcher) deleteConsumer(cons jetstream.Consumer) {
 }
 
 var (
-	jobStartedType   = string((*eventcorev1.JobStarted)(nil).ProtoReflect().Descriptor().FullName())
-	jobCompletedType = string((*eventcorev1.JobCompleted)(nil).ProtoReflect().Descriptor().FullName())
-	jobFailedType    = string((*eventcorev1.JobFailed)(nil).ProtoReflect().Descriptor().FullName())
+	jobStartedType         = string((*eventcorev1.JobStarted)(nil).ProtoReflect().Descriptor().FullName())
+	jobCompletedType       = string((*eventcorev1.JobCompleted)(nil).ProtoReflect().Descriptor().FullName())
+	jobFailedType          = string((*eventcorev1.JobFailed)(nil).ProtoReflect().Descriptor().FullName())
+	jobReviewRequestedType = string((*eventcorev1.JobReviewRequested)(nil).ProtoReflect().Descriptor().FullName())
 )
 
 // decodeWatchEvent turns a JOB_EVENTS message into a JobEvent. The type
@@ -356,6 +362,9 @@ func decodeWatchEvent(msg jetstream.Msg, seq uint64) (JobEvent, error) {
 	case jobFailedType:
 		ev.Type, ev.Failed = JobFailedEvent, &eventcorev1.JobFailed{}
 		body = ev.Failed
+	case jobReviewRequestedType:
+		ev.Type, ev.ReviewRequested = JobReviewRequestedEvent, &eventcorev1.JobReviewRequested{}
+		body = ev.ReviewRequested
 	default:
 		return JobEvent{}, fmt.Errorf("unexpected event type %q", meta.Type)
 	}
