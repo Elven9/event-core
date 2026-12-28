@@ -11,3 +11,13 @@ message EchoJob {
   option (eventcore.v1.job) = {kind: "echo"};
   string text = 1;
 }
+
+// EchoOnceJob is the test-only job payload with a single attempt, for
+// tests of a job's last attempt.
+message EchoOnceJob {
+  option (eventcore.v1.job) = {
+    kind: "echo_once"
+    max_attempts: 1
+  };
+  string text = 1;
+}
