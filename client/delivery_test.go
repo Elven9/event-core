@@ -341,6 +341,55 @@ func TestRequestReviewAfterMaxRunTimeReturnsErrExpired(t *testing.T) {
 	}
 }
 
+func TestCodeImplementationFailWithPlainErrorTerminatesJob(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	conn := connect(t, srv)
+	id, err := client.Push(ctxTimeout(t), conn, &eventcorev1.CodeImplementationJob{
+		WorkingDirectory: "/work",
+		PlanPath:         "/work/plan.md",
+	})
+	if err != nil {
+		t.Fatalf("Push() error = %v", err)
+	}
+	ch, err := client.Subscribe[*eventcorev1.CodeImplementationJob](t.Context(), conn, client.WithConcurrency(2))
+	if err != nil {
+		t.Fatalf("Subscribe() error = %v", err)
+	}
+	var d *client.Delivery[*eventcorev1.CodeImplementationJob]
+	select {
+	case d = <-ch:
+	case <-time.After(testTimeout):
+		t.Fatalf("no delivery after %s", testTimeout)
+	}
+
+	if err := d.Fail(errors.New("tests fail")); err != nil {
+		t.Fatalf("Fail() error = %v", err)
+	}
+
+	_, js := rawConn(t, srv)
+	jobs, err := js.Stream(ctxTimeout(t), "JOBS")
+	if err != nil {
+		t.Fatalf("get JOBS: %v", err)
+	}
+	events, err := js.Stream(ctxTimeout(t), "JOB_EVENTS")
+	if err != nil {
+		t.Fatalf("get JOB_EVENTS: %v", err)
+	}
+	w := &workerEnv{jobs: jobs, events: events}
+	var failed eventcorev1.JobFailed
+	w.waitEvent(t, "job.failed.code_implementation", &failed)
+	if failed.GetJobId() != id || failed.GetWillRetry() || failed.GetReason() != "tests fail" {
+		t.Fatalf("JobFailed = %v, want job_id %s, will_retry false, reason tests fail", &failed, id)
+	}
+	w.waitJobsEmpty(t)
+	select {
+	case again := <-ch:
+		t.Fatalf("got delivery of job %s attempt %d, want none", again.Job.ID, again.Job.Attempt)
+	case <-time.After(2 * testAckWait):
+	}
+}
+
 func done(d *echoDelivery) error          { return d.Done() }
 func requestReview(d *echoDelivery) error { return d.RequestReview() }
 func failBoom(d *echoDelivery) error      { return d.Fail(errors.New("boom")) }
