@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.4.0](https://github.com/Elven9/event-core/compare/v0.3.0...v0.4.0) (2026-12-28)
+
+
+### Features
+
+* **bus:** add pool name helpers for job subjects and consumers ([6b93ad2](https://github.com/Elven9/event-core/commit/6b93ad21e2ebbe5523be538071d9ee1eee0c839f))
+* **client:** check the target consumer exists before Push ([b66e390](https://github.com/Elven9/event-core/commit/b66e390b906a73d58eef7f9bd98d1c7efebb411b))
+* **client:** route jobs by pool with WithPool ([4d967f3](https://github.com/Elven9/event-core/commit/4d967f302d6b61d31d085756bce8e2ce405c7fc3))
+* **exporter:** label job metrics by pool ([3a5aa20](https://github.com/Elven9/event-core/commit/3a5aa201c2ff327fca6b9986f9519c5c8fd0c5f3))
+* **provision:** read the deployment's pools from --pools ([4ab01bb](https://github.com/Elven9/event-core/commit/4ab01bb995e529eeff205319208438c666759196))
+* **schema:** add PiAgentOptions to agent job payloads ([da916e6](https://github.com/Elven9/event-core/commit/da916e6188dfbc617c5012c6da7c4b15c3383464))
+* **schema:** route jobs by pool on job.run.{pool}.{kind} ([56f6455](https://github.com/Elven9/event-core/commit/56f6455347b5402f8c83bac7af01c2b12dbea0a1))
+* **testkit:** add WithPools to provision extra pools ([657ad85](https://github.com/Elven9/event-core/commit/657ad8589a812c3c65be01f9c9d42666e9aa85a7))
+* **topology:** provision one consumer per pool and job kind ([bc4c66d](https://github.com/Elven9/event-core/commit/bc4c66d4ae0ce112f55b27ac5fa3add37de979c5))
+
 ## [0.3.0](https://github.com/Elven9/event-core/compare/v0.2.0...v0.3.0) (2026-12-28)
 
 
