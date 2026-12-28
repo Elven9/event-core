@@ -20,12 +20,14 @@ const (
 )
 
 // Apply runs Validate, then creates or updates every stream and then
-// every consumer. Only the fields defined here are compared, so values
-// the server fills in don't count as changes. Changes NATS can't apply
-// in place fail with ErrImmutableField before anything is written. With
-// dryRun it only computes the changes.
-func Apply(ctx context.Context, js jetstream.JetStream, dryRun bool) ([]Change, error) {
-	if err := Validate(); err != nil {
+// every consumer of pools, the output of Pools. Only the fields defined
+// here are compared, so values the server fills in don't count as
+// changes. Changes NATS can't apply in place fail with ErrImmutableField
+// before anything is written. With dryRun it only computes the changes.
+// Consumers of pools not listed, and of older layouts, are left as they
+// are.
+func Apply(ctx context.Context, js jetstream.JetStream, pools []string, dryRun bool) ([]Change, error) {
+	if err := Validate(pools); err != nil {
 		return nil, err
 	}
 
@@ -72,7 +74,7 @@ func Apply(ctx context.Context, js jetstream.JetStream, dryRun bool) ([]Change, 
 		cfg    jetstream.ConsumerConfig
 	}
 	var consumerSteps []consumerStep
-	for _, want := range Consumers() {
+	for _, want := range Consumers(pools) {
 		cur, ok := existing[want.Durable]
 		if !ok {
 			consumerSteps = append(consumerSteps, consumerStep{Change{Kind: kindConsumer, Name: want.Durable, Action: actionCreate}, want})
@@ -110,9 +112,10 @@ func Apply(ctx context.Context, js jetstream.JetStream, dryRun bool) ([]Change, 
 }
 
 // Unknown lists the streams on the server, and the consumers on JOBS,
-// that aren't defined here. Apply leaves them as they are; callers warn
-// about them.
-func Unknown(ctx context.Context, js jetstream.JetStream) (streams, consumers []string, err error) {
+// that aren't defined here for pools, the output of Pools: e.g.
+// consumers of pools no longer listed, or of the old per-kind layout.
+// Apply leaves them as they are; callers warn about them.
+func Unknown(ctx context.Context, js jetstream.JetStream, pools []string) (streams, consumers []string, err error) {
 	defined := map[string]bool{}
 	for _, s := range Streams() {
 		defined[s.Name] = true
@@ -136,7 +139,7 @@ func Unknown(ctx context.Context, js jetstream.JetStream) (streams, consumers []
 		return nil, nil, fmt.Errorf("topology: stream %s: %w", consumerStream, err)
 	}
 	definedConsumers := map[string]bool{}
-	for _, c := range Consumers() {
+	for _, c := range Consumers(pools) {
 		definedConsumers[c.Durable] = true
 	}
 	cnames := stream.ConsumerNames(ctx)

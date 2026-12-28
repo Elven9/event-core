@@ -2,9 +2,14 @@
 // and consumers. It is safe to run any number of times and never
 // deletes anything.
 //
-//	provision [--nats-url nats://localhost:4222] [--dry-run] [--timeout 30s]
+//	provision [--nats-url nats://localhost:4222] [--pools company,personal] [--dry-run] [--timeout 30s]
 //
 // NATS_URL overrides the default URL; the flag wins over the env.
+// --pools lists the pools of the deployment, comma-separated; spaces
+// around names and empty entries are ignored. EVENT_CORE_POOLS sets it
+// too, and the flag wins over the env. The "default" pool is always
+// provisioned and may be listed; empty means only "default". One
+// consumer is provisioned per pool and job kind.
 // Exit codes: 0 done (or dry run ok), 1 validation error, 2 server or
 // connection error.
 package main
@@ -48,6 +53,7 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	fs := flag.NewFlagSet("provision", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.StringVar(&url, "nats-url", url, "NATS server URL (env NATS_URL)")
+	poolList := fs.String("pools", getenv("EVENT_CORE_POOLS"), "comma-separated pools besides default (env EVENT_CORE_POOLS)")
 	dryRun := fs.Bool("dry-run", false, "only print the changes")
 	timeout := fs.Duration("timeout", 30*time.Second, "bound for the whole run")
 	if err := fs.Parse(args); err != nil {
@@ -61,16 +67,22 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 		return exitValidation
 	}
 
-	if err := topology.Validate(); err != nil {
+	pools, err := topology.Pools(splitPools(*poolList))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
+		return exitValidation
+	}
+	if err := topology.Validate(pools); err != nil {
 		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
 		return exitValidation
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
-	if err := provision(ctx, url, *dryRun, *timeout, stdout, stderr); err != nil {
+	if err := provision(ctx, url, pools, *dryRun, *timeout, stdout, stderr); err != nil {
 		_, _ = fmt.Fprintf(stderr, "provision: %v\n", err)
-		if errors.Is(err, topology.ErrUncoveredRoute) || errors.Is(err, topology.ErrInvalidKind) {
+		if errors.Is(err, topology.ErrUncoveredRoute) || errors.Is(err, topology.ErrInvalidKind) ||
+			errors.Is(err, topology.ErrInvalidPool) {
 			return exitValidation
 		}
 		return exitServer
@@ -78,7 +90,19 @@ func run(args []string, getenv func(string) string, stdout, stderr io.Writer) in
 	return exitOK
 }
 
-func provision(ctx context.Context, url string, dryRun bool, timeout time.Duration, stdout, stderr io.Writer) error {
+// splitPools splits a comma-separated pool list, trimming spaces and
+// dropping empty entries.
+func splitPools(list string) []string {
+	var pools []string
+	for p := range strings.SplitSeq(list, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			pools = append(pools, p)
+		}
+	}
+	return pools
+}
+
+func provision(ctx context.Context, url string, pools []string, dryRun bool, timeout time.Duration, stdout, stderr io.Writer) error {
 	nc, err := nats.Connect(url, nats.Timeout(timeout), nats.Name("event-core-provision"))
 	if err != nil {
 		return fmt.Errorf("connect to %s: %w", url, err)
@@ -89,7 +113,7 @@ func provision(ctx context.Context, url string, dryRun bool, timeout time.Durati
 		return fmt.Errorf("jetstream: %w", err)
 	}
 
-	changes, err := topology.Apply(ctx, js, dryRun)
+	changes, err := topology.Apply(ctx, js, pools, dryRun)
 	for _, c := range changes {
 		line := c.Kind + " " + c.Name + " " + c.Action
 		if len(c.Diff) > 0 {
@@ -101,7 +125,7 @@ func provision(ctx context.Context, url string, dryRun bool, timeout time.Durati
 		return err
 	}
 
-	streams, consumers, err := topology.Unknown(ctx, js)
+	streams, consumers, err := topology.Unknown(ctx, js, pools)
 	if err != nil {
 		return err
 	}

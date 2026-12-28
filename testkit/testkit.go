@@ -33,6 +33,7 @@ type config struct {
 	withoutTopology  bool
 	withoutJetStream bool
 	withWebSocket    bool
+	pools            []string
 }
 
 // Option changes how RunServer starts the server.
@@ -58,6 +59,12 @@ func WithoutJetStream() Option {
 // its URL.
 func WithWebSocket() Option {
 	return func(c *config) { c.withWebSocket = true }
+}
+
+// WithPools provisions these pools in addition to "default". Ignored with
+// WithoutTopology. Invalid names fail the test.
+func WithPools(pools ...string) Option {
+	return func(c *config) { c.pools = append(c.pools, pools...) }
 }
 
 // Server is an embedded nats-server running inside the test process.
@@ -101,16 +108,21 @@ func RunServer(t testing.TB, opts ...Option) *Server {
 	})
 
 	if !cfg.withoutTopology {
-		provision(t, s)
+		provision(t, s, cfg.pools)
 	}
 	return s
 }
 
 // provision creates event-core's streams and consumers on s with
 // topology.Apply, the same code cmd/provision runs. It provisions the
-// job kinds registered in the test binary.
-func provision(t testing.TB, s *Server) {
+// job kinds registered in the test binary for "default" and pools.
+func provision(t testing.TB, s *Server, pools []string) {
 	t.Helper()
+
+	all, err := topology.Pools(pools)
+	if err != nil {
+		t.Fatalf("testkit: provision: pools %q: %v", pools, err)
+	}
 
 	nc, err := nats.Connect(s.URL())
 	if err != nil {
@@ -123,7 +135,7 @@ func provision(t testing.TB, s *Server) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), provisionTimeout)
 	defer cancel()
-	if _, err := topology.Apply(ctx, js, false); err != nil {
+	if _, err := topology.Apply(ctx, js, all, false); err != nil {
 		t.Fatalf("testkit: provision: %v", err)
 	}
 }

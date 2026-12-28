@@ -11,8 +11,17 @@ import (
 
 func TestCurrentSchemaValidates(t *testing.T) {
 	t.Parallel()
-	if err := Validate(); err != nil {
+	if err := Validate([]string{"company", "default"}); err != nil {
 		t.Fatalf("Validate() error = %v", err)
+	}
+}
+
+func TestValidateInvalidPoolFails(t *testing.T) {
+	t.Parallel()
+	for _, pools := range [][]string{{"Bad"}, {"default", "default"}} {
+		if err := Validate(pools); !errors.Is(err, ErrInvalidPool) {
+			t.Fatalf("Validate(%q) error = %v, want ErrInvalidPool", pools, err)
+		}
 	}
 }
 
