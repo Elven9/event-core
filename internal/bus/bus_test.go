@@ -204,6 +204,16 @@ func TestJobKindsContainsAgentJobKinds(t *testing.T) {
 	}
 }
 
+func TestJobKindsHasNoKindForPiAgentOptions(t *testing.T) {
+	t.Parallel()
+	_ = eventcorev1.File_eventcore_v1_pi_agent_proto
+	for _, k := range bus.JobKinds() {
+		if k.PayloadType == "eventcore.v1.PiAgentOptions" {
+			t.Fatalf("JobKinds() contains %+v, want no kind for PiAgentOptions", k)
+		}
+	}
+}
+
 func TestKindOfReturnsEchoKind(t *testing.T) {
 	t.Parallel()
 	got, err := bus.KindOf(&eventcoretestv1.EchoJob{})

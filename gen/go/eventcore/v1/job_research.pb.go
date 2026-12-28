@@ -78,6 +78,7 @@ type ResearchJob struct {
 	Type             ResearchType           `protobuf:"varint,1,opt,name=type,proto3,enum=eventcore.v1.ResearchType" json:"type,omitempty"`
 	WorkingDirectory string                 `protobuf:"bytes,2,opt,name=working_directory,json=workingDirectory,proto3" json:"working_directory,omitempty"` // absolute path on the agent's machine
 	Url              string                 `protobuf:"bytes,3,opt,name=url,proto3" json:"url,omitempty"`                                                   // GitHub repo URL or arXiv paper URL
+	PiAgent          *PiAgentOptions        `protobuf:"bytes,4,opt,name=pi_agent,json=piAgent,proto3" json:"pi_agent,omitempty"`                            // unset: agent defaults
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -133,15 +134,23 @@ func (x *ResearchJob) GetUrl() string {
 	return ""
 }
 
+func (x *ResearchJob) GetPiAgent() *PiAgentOptions {
+	if x != nil {
+		return x.PiAgent
+	}
+	return nil
+}
+
 var File_eventcore_v1_job_research_proto protoreflect.FileDescriptor
 
 const file_eventcore_v1_job_research_proto_rawDesc = "" +
 	"\n" +
-	"\x1feventcore/v1/job_research.proto\x12\feventcore.v1\x1a\x1aeventcore/v1/options.proto\"\x8c\x01\n" +
+	"\x1feventcore/v1/job_research.proto\x12\feventcore.v1\x1a\x1aeventcore/v1/options.proto\x1a\x1beventcore/v1/pi_agent.proto\"\xc5\x01\n" +
 	"\vResearchJob\x12.\n" +
 	"\x04type\x18\x01 \x01(\x0e2\x1a.eventcore.v1.ResearchTypeR\x04type\x12+\n" +
 	"\x11working_directory\x18\x02 \x01(\tR\x10workingDirectory\x12\x10\n" +
-	"\x03url\x18\x03 \x01(\tR\x03url:\x0e\xca\xf3\x18\n" +
+	"\x03url\x18\x03 \x01(\tR\x03url\x127\n" +
+	"\bpi_agent\x18\x04 \x01(\v2\x1c.eventcore.v1.PiAgentOptionsR\apiAgent:\x0e\xca\xf3\x18\n" +
 	"\n" +
 	"\bresearch*k\n" +
 	"\fResearchType\x12\x1d\n" +
@@ -164,16 +173,18 @@ func file_eventcore_v1_job_research_proto_rawDescGZIP() []byte {
 var file_eventcore_v1_job_research_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
 var file_eventcore_v1_job_research_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_eventcore_v1_job_research_proto_goTypes = []any{
-	(ResearchType)(0),   // 0: eventcore.v1.ResearchType
-	(*ResearchJob)(nil), // 1: eventcore.v1.ResearchJob
+	(ResearchType)(0),      // 0: eventcore.v1.ResearchType
+	(*ResearchJob)(nil),    // 1: eventcore.v1.ResearchJob
+	(*PiAgentOptions)(nil), // 2: eventcore.v1.PiAgentOptions
 }
 var file_eventcore_v1_job_research_proto_depIdxs = []int32{
 	0, // 0: eventcore.v1.ResearchJob.type:type_name -> eventcore.v1.ResearchType
-	1, // [1:1] is the sub-list for method output_type
-	1, // [1:1] is the sub-list for method input_type
-	1, // [1:1] is the sub-list for extension type_name
-	1, // [1:1] is the sub-list for extension extendee
-	0, // [0:1] is the sub-list for field type_name
+	2, // 1: eventcore.v1.ResearchJob.pi_agent:type_name -> eventcore.v1.PiAgentOptions
+	2, // [2:2] is the sub-list for method output_type
+	2, // [2:2] is the sub-list for method input_type
+	2, // [2:2] is the sub-list for extension type_name
+	2, // [2:2] is the sub-list for extension extendee
+	0, // [0:2] is the sub-list for field type_name
 }
 
 func init() { file_eventcore_v1_job_research_proto_init() }
@@ -182,6 +193,7 @@ func file_eventcore_v1_job_research_proto_init() {
 		return
 	}
 	file_eventcore_v1_options_proto_init()
+	file_eventcore_v1_pi_agent_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

@@ -1,0 +1,13 @@
+syntax = "proto3";
+
+package eventcore.v1;
+
+option go_package = "github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1";
+
+// PiAgentOptions tells a pi agent how to run a job. Every field is optional; empty means
+// the agent's default.
+message PiAgentOptions {
+  string scenario = 1; // pi-agent scenario, passed as --scenario
+  string project = 2; // passed verbatim as --project
+  string prompt = 3; // pi's input message, verbatim; replaces the agent's own; at most 16 KiB (UTF-8 bytes)
+}
