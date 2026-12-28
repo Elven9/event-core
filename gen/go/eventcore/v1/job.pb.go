@@ -379,6 +379,100 @@ func (x *JobFailed) GetAttributes() map[string]string {
 	return nil
 }
 
+// JobReviewRequested reports that an attempt ended by asking for a human
+// review.
+type JobReviewRequested struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	JobId         string                 `protobuf:"bytes,1,opt,name=job_id,json=jobId,proto3" json:"job_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Attempt       uint32                 `protobuf:"varint,3,opt,name=attempt,proto3" json:"attempt,omitempty"`
+	WorkerId      string                 `protobuf:"bytes,4,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	Duration      *durationpb.Duration   `protobuf:"bytes,5,opt,name=duration,proto3" json:"duration,omitempty"`                                                                               // time from handing the job over to RequestReview
+	Results       []*ObjectRef           `protobuf:"bytes,6,rep,name=results,proto3" json:"results,omitempty"`                                                                                 // what to review
+	Attributes    map[string]string      `protobuf:"bytes,7,rep,name=attributes,proto3" json:"attributes,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // copied from Job
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *JobReviewRequested) Reset() {
+	*x = JobReviewRequested{}
+	mi := &file_eventcore_v1_job_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *JobReviewRequested) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*JobReviewRequested) ProtoMessage() {}
+
+func (x *JobReviewRequested) ProtoReflect() protoreflect.Message {
+	mi := &file_eventcore_v1_job_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use JobReviewRequested.ProtoReflect.Descriptor instead.
+func (*JobReviewRequested) Descriptor() ([]byte, []int) {
+	return file_eventcore_v1_job_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *JobReviewRequested) GetJobId() string {
+	if x != nil {
+		return x.JobId
+	}
+	return ""
+}
+
+func (x *JobReviewRequested) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *JobReviewRequested) GetAttempt() uint32 {
+	if x != nil {
+		return x.Attempt
+	}
+	return 0
+}
+
+func (x *JobReviewRequested) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *JobReviewRequested) GetDuration() *durationpb.Duration {
+	if x != nil {
+		return x.Duration
+	}
+	return nil
+}
+
+func (x *JobReviewRequested) GetResults() []*ObjectRef {
+	if x != nil {
+		return x.Results
+	}
+	return nil
+}
+
+func (x *JobReviewRequested) GetAttributes() map[string]string {
+	if x != nil {
+		return x.Attributes
+	}
+	return nil
+}
+
 var File_eventcore_v1_job_proto protoreflect.FileDescriptor
 
 const file_eventcore_v1_job_proto_rawDesc = "" +
@@ -443,6 +537,21 @@ const file_eventcore_v1_job_proto_rawDesc = "" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:#\xc2\xf3\x18\x1f\n" +
 	"\x11job.failed.{kind}\x12\n" +
+	"JOB_EVENTS\"\xa0\x03\n" +
+	"\x12JobReviewRequested\x12\x15\n" +
+	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x18\n" +
+	"\aattempt\x18\x03 \x01(\rR\aattempt\x12\x1b\n" +
+	"\tworker_id\x18\x04 \x01(\tR\bworkerId\x125\n" +
+	"\bduration\x18\x05 \x01(\v2\x19.google.protobuf.DurationR\bduration\x121\n" +
+	"\aresults\x18\x06 \x03(\v2\x17.eventcore.v1.ObjectRefR\aresults\x12P\n" +
+	"\n" +
+	"attributes\x18\a \x03(\v20.eventcore.v1.JobReviewRequested.AttributesEntryR\n" +
+	"attributes\x1a=\n" +
+	"\x0fAttributesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01:-\xc2\xf3\x18)\n" +
+	"\x1bjob.review_requested.{kind}\x12\n" +
 	"JOB_EVENTSB>Z<github.com/Elven9/event-core/gen/go/eventcore/v1;eventcorev1b\x06proto3"
 
 var (
@@ -457,34 +566,39 @@ func file_eventcore_v1_job_proto_rawDescGZIP() []byte {
 	return file_eventcore_v1_job_proto_rawDescData
 }
 
-var file_eventcore_v1_job_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_eventcore_v1_job_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_eventcore_v1_job_proto_goTypes = []any{
 	(*Job)(nil),                   // 0: eventcore.v1.Job
 	(*JobStarted)(nil),            // 1: eventcore.v1.JobStarted
 	(*JobCompleted)(nil),          // 2: eventcore.v1.JobCompleted
 	(*JobFailed)(nil),             // 3: eventcore.v1.JobFailed
-	nil,                           // 4: eventcore.v1.Job.AttributesEntry
-	nil,                           // 5: eventcore.v1.JobStarted.AttributesEntry
-	nil,                           // 6: eventcore.v1.JobCompleted.AttributesEntry
-	nil,                           // 7: eventcore.v1.JobFailed.AttributesEntry
-	(*timestamppb.Timestamp)(nil), // 8: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),   // 9: google.protobuf.Duration
-	(*ObjectRef)(nil),             // 10: eventcore.v1.ObjectRef
+	(*JobReviewRequested)(nil),    // 4: eventcore.v1.JobReviewRequested
+	nil,                           // 5: eventcore.v1.Job.AttributesEntry
+	nil,                           // 6: eventcore.v1.JobStarted.AttributesEntry
+	nil,                           // 7: eventcore.v1.JobCompleted.AttributesEntry
+	nil,                           // 8: eventcore.v1.JobFailed.AttributesEntry
+	nil,                           // 9: eventcore.v1.JobReviewRequested.AttributesEntry
+	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),   // 11: google.protobuf.Duration
+	(*ObjectRef)(nil),             // 12: eventcore.v1.ObjectRef
 }
 var file_eventcore_v1_job_proto_depIdxs = []int32{
-	8,  // 0: eventcore.v1.Job.created_at:type_name -> google.protobuf.Timestamp
-	4,  // 1: eventcore.v1.Job.attributes:type_name -> eventcore.v1.Job.AttributesEntry
-	5,  // 2: eventcore.v1.JobStarted.attributes:type_name -> eventcore.v1.JobStarted.AttributesEntry
-	9,  // 3: eventcore.v1.JobCompleted.duration:type_name -> google.protobuf.Duration
-	10, // 4: eventcore.v1.JobCompleted.results:type_name -> eventcore.v1.ObjectRef
-	6,  // 5: eventcore.v1.JobCompleted.attributes:type_name -> eventcore.v1.JobCompleted.AttributesEntry
-	9,  // 6: eventcore.v1.JobFailed.duration:type_name -> google.protobuf.Duration
-	7,  // 7: eventcore.v1.JobFailed.attributes:type_name -> eventcore.v1.JobFailed.AttributesEntry
-	8,  // [8:8] is the sub-list for method output_type
-	8,  // [8:8] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	10, // 0: eventcore.v1.Job.created_at:type_name -> google.protobuf.Timestamp
+	5,  // 1: eventcore.v1.Job.attributes:type_name -> eventcore.v1.Job.AttributesEntry
+	6,  // 2: eventcore.v1.JobStarted.attributes:type_name -> eventcore.v1.JobStarted.AttributesEntry
+	11, // 3: eventcore.v1.JobCompleted.duration:type_name -> google.protobuf.Duration
+	12, // 4: eventcore.v1.JobCompleted.results:type_name -> eventcore.v1.ObjectRef
+	7,  // 5: eventcore.v1.JobCompleted.attributes:type_name -> eventcore.v1.JobCompleted.AttributesEntry
+	11, // 6: eventcore.v1.JobFailed.duration:type_name -> google.protobuf.Duration
+	8,  // 7: eventcore.v1.JobFailed.attributes:type_name -> eventcore.v1.JobFailed.AttributesEntry
+	11, // 8: eventcore.v1.JobReviewRequested.duration:type_name -> google.protobuf.Duration
+	12, // 9: eventcore.v1.JobReviewRequested.results:type_name -> eventcore.v1.ObjectRef
+	9,  // 10: eventcore.v1.JobReviewRequested.attributes:type_name -> eventcore.v1.JobReviewRequested.AttributesEntry
+	11, // [11:11] is the sub-list for method output_type
+	11, // [11:11] is the sub-list for method input_type
+	11, // [11:11] is the sub-list for extension type_name
+	11, // [11:11] is the sub-list for extension extendee
+	0,  // [0:11] is the sub-list for field type_name
 }
 
 func init() { file_eventcore_v1_job_proto_init() }
@@ -500,7 +614,7 @@ func file_eventcore_v1_job_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_eventcore_v1_job_proto_rawDesc), len(file_eventcore_v1_job_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
