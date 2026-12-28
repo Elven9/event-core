@@ -257,6 +257,13 @@ func TestJobEventsAreCountedByKindAndOutcome(t *testing.T) {
 			wantDuration: 1.5,
 		},
 		{
+			name:         "review requested",
+			subject:      "job.review_requested.echo",
+			ev:           &eventcorev1.JobReviewRequested{Kind: "echo", Duration: durationpb.New(2500 * time.Millisecond)},
+			outcome:      "review_requested",
+			wantDuration: 2.5,
+		},
+		{
 			name:         "failed with retry",
 			subject:      "job.failed.echo",
 			ev:           &eventcorev1.JobFailed{Kind: "echo", Duration: durationpb.New(2 * time.Second), WillRetry: true},
