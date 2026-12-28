@@ -329,20 +329,18 @@ func (s *subscription) rejectUndecodable(msg jetstream.Msg, job *eventcorev1.Job
 		Reason:     truncateReason(cause.Error()),
 		WillRetry:  false,
 		Attributes: job.GetAttributes(),
-	}, log)
+	})
 	if err := msg.Term(); err != nil {
 		log.Warn("client: subscribe: terminate undecodable job", "job_id", jobID, "error", err)
 	}
 }
 
-// publishJobFailed publishes ev and logs a failure; the message action
-// that follows doesn't depend on it.
-func (s *subscription) publishJobFailed(ev *eventcorev1.JobFailed, log *slog.Logger) {
-	ctx, cancel := context.WithTimeout(context.Background(), pushAckTimeout)
-	defer cancel()
-	if _, err := bus.Publish(ctx, s.conn.nc, s.conn.js, s.conn.cfg.Name, ev, ""); err != nil {
-		log.Error("client: publish JobFailed", "job_id", ev.GetJobId(), "attempt", ev.GetAttempt(), "error", err)
-	}
+// publishJobFailed hands ev to the Conn's outbox: it is tried once
+// right away and, if that fails, retried in the background until
+// stored. The outbox logs what becomes of it; the message action that
+// follows doesn't depend on it.
+func (s *subscription) publishJobFailed(ev *eventcorev1.JobFailed) {
+	s.conn.outbox.publish(ev, ev.GetJobId())
 }
 
 // attemptsLeft reports whether the message may be delivered again after
