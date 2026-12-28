@@ -56,12 +56,12 @@ type deliveryState int
 
 const (
 	deliveryActive   deliveryState = iota
-	deliveryFinished               // Done or Fail took it
+	deliveryFinished               // Done, Fail or RequestReview took it
 	deliveryExpired                // its context was canceled first
 )
 
 // Delivery is one attempt of a job. Finish it with exactly one call to
-// Done or Fail; its methods are safe for concurrent use.
+// Done, Fail or RequestReview; its methods are safe for concurrent use.
 type Delivery[T proto.Message] struct {
 	Job Job[T]
 
@@ -105,42 +105,72 @@ func newDelivery[T proto.Message](s *subscription, msg jetstream.Msg, job *event
 	}
 }
 
-// Context returns the delivery's context. It is canceled when Done or
-// Fail is called, when MaxRunTime passes, when heartbeats fail for
-// longer than the consumer's ack wait, or when the shutdown grace
-// passes; context.Cause tells which.
+// Context returns the delivery's context. It is canceled when Done,
+// Fail or RequestReview is called, when MaxRunTime passes, when
+// heartbeats fail for longer than the consumer's ack wait, or when the
+// shutdown grace passes; context.Cause tells which.
 func (d *Delivery[T]) Context() context.Context { return d.ctx }
 
 // Done records the job as completed with the given results and acks it.
 // If JobCompleted can't be published, the job is given back for another
 // attempt and Done returns ErrNotRecorded. It returns ErrExpired when
-// the context was already canceled and ErrAlreadyFinished on a second
-// call.
+// the context was already canceled and ErrAlreadyFinished when the
+// delivery was already finished.
 func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
+	return d.succeed("done", func(duration *durationpb.Duration) proto.Message {
+		return &eventcorev1.JobCompleted{
+			JobId:      d.Job.ID,
+			Kind:       d.Job.Kind,
+			Attempt:    d.Job.Attempt,
+			WorkerId:   d.sub.opts.workerID,
+			Duration:   duration,
+			Results:    results,
+			Attributes: d.Job.Attributes,
+		}
+	})
+}
+
+// RequestReview records that the job's results need a review and acks
+// it; the job is finished. Any kind may call it. If JobReviewRequested
+// can't be published, the job is given back for another attempt, if
+// any are left, and RequestReview returns ErrNotRecorded. It returns
+// ErrExpired when the context was already canceled and
+// ErrAlreadyFinished when the delivery was already finished.
+func (d *Delivery[T]) RequestReview(results ...*eventcorev1.ObjectRef) error {
+	return d.succeed("request review", func(duration *durationpb.Duration) proto.Message {
+		return &eventcorev1.JobReviewRequested{
+			JobId:      d.Job.ID,
+			Kind:       d.Job.Kind,
+			Attempt:    d.Job.Attempt,
+			WorkerId:   d.sub.opts.workerID,
+			Duration:   duration,
+			Results:    results,
+			Attributes: d.Job.Attributes,
+		}
+	})
+}
+
+// succeed finishes the delivery by publishing the event built by event
+// and double-acking the message, the path Done and RequestReview share.
+// If the event can't be published, it naks without delay and returns
+// ErrNotRecorded. op names the call in errors and logs.
+func (d *Delivery[T]) succeed(op string, event func(duration *durationpb.Duration) proto.Message) error {
 	if err := d.begin(); err != nil {
 		return err
 	}
 	defer d.finish()
 
+	msg := event(durationpb.New(d.runDuration()))
 	ctx, cancel := context.WithTimeout(context.Background(), pushAckTimeout)
 	defer cancel()
-	_, err := bus.Publish(ctx, d.sub.conn.nc, d.sub.conn.js, d.sub.conn.cfg.Name, &eventcorev1.JobCompleted{
-		JobId:      d.Job.ID,
-		Kind:       d.Job.Kind,
-		Attempt:    d.Job.Attempt,
-		WorkerId:   d.sub.opts.workerID,
-		Duration:   durationpb.New(d.runDuration()),
-		Results:    results,
-		Attributes: d.Job.Attributes,
-	}, "")
-	if err != nil {
+	if _, err := bus.Publish(ctx, d.sub.conn.nc, d.sub.conn.js, d.sub.conn.cfg.Name, msg, ""); err != nil {
 		if nakErr := d.msg.Nak(); nakErr != nil {
-			d.log.Warn("client: done: nak after failed JobCompleted", "error", nakErr)
+			d.log.Warn("client: "+op+": nak after failed "+string(msg.ProtoReflect().Descriptor().Name()), "error", nakErr)
 		}
 		return fmt.Errorf("%w: job %s: %w", ErrNotRecorded, d.Job.ID, err)
 	}
 	if err := d.msg.DoubleAck(ctx); err != nil {
-		return fmt.Errorf("client: done job %s: ack: %w", d.Job.ID, err)
+		return fmt.Errorf("client: %s job %s: ack: %w", op, d.Job.ID, err)
 	}
 	return nil
 }
@@ -150,7 +180,8 @@ func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
 // given with Retry, unless err is marked with Permanent or no attempts
 // are left; then it is terminated. Fail(nil) returns ErrNilError and
 // leaves the delivery unfinished. It returns ErrExpired when the
-// context was already canceled and ErrAlreadyFinished on a second call.
+// context was already canceled and ErrAlreadyFinished when the delivery
+// was already finished.
 func (d *Delivery[T]) Fail(err error) error {
 	if err == nil {
 		// Checked after the state, so a finished delivery still reports
@@ -197,7 +228,8 @@ func (d *Delivery[T]) recordFailure(reason string, willRetry bool, delay time.Du
 	return d.msg.Term()
 }
 
-// check returns the error for a Done or Fail call in the current state,
+// check returns the error for a finishing call (Done, Fail or
+// RequestReview) in the current state,
 // or nil when the delivery is still active.
 func (d *Delivery[T]) check() error {
 	d.mu.Lock()
@@ -231,7 +263,8 @@ func (d *Delivery[T]) begin() error {
 	return nil
 }
 
-// finish cancels the context and frees the slot after Done or Fail.
+// finish cancels the context and frees the slot after Done, Fail or
+// RequestReview.
 func (d *Delivery[T]) finish() {
 	d.cancel(errDeliveryFinished)
 	d.stopTimeout()
