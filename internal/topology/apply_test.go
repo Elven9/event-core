@@ -79,6 +79,46 @@ func TestApplyUpdatesChangedMaxAge(t *testing.T) {
 	}
 }
 
+func TestApplyAddsReviewRequestedSubjectToOldJobEvents(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+	createOldJobEvents(ctx, t, js)
+
+	changes := apply(ctx, t, js)
+
+	if got := find(t, changes, "stream", "JOB_EVENTS"); got.Action != "update" || !slices.Equal(got.Diff, []string{"Subjects"}) {
+		t.Fatalf("JOB_EVENTS change = %+v, want update of Subjects", got)
+	}
+	want := []string{"job.started.>", "job.completed.>", "job.failed.>", "job.review_requested.>"}
+	if got := streamConfig(ctx, t, js, "JOB_EVENTS").Subjects; !sameSet(got, want) {
+		t.Fatalf("JOB_EVENTS subjects = %v after Apply, want %v", got, want)
+	}
+}
+
+func TestApplyCreatesCodeImplementationConsumerWithMaxDeliverOne(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+
+	apply(ctx, t, js)
+
+	got := consumerConfig(ctx, t, js, "worker-code_implementation")
+	if got.FilterSubject != "job.run.code_implementation" || got.MaxDeliver != 1 {
+		t.Fatalf("consumer worker-code_implementation config = %+v, want filter job.run.code_implementation and MaxDeliver 1", got)
+	}
+}
+
+func TestApplyCreatesResearchConsumerWithMaxDeliverFive(t *testing.T) {
+	t.Parallel()
+	ctx, js := emptyServer(t)
+
+	apply(ctx, t, js)
+
+	got := consumerConfig(ctx, t, js, "worker-research")
+	if got.FilterSubject != "job.run.research" || got.MaxDeliver != 5 {
+		t.Fatalf("consumer worker-research config = %+v, want filter job.run.research and MaxDeliver 5", got)
+	}
+}
+
 func TestApplyWithChangedRetentionFailsWithErrImmutableField(t *testing.T) {
 	t.Parallel()
 	ctx, js := emptyServer(t)
@@ -206,6 +246,40 @@ func streamConfig(ctx context.Context, t *testing.T, js jetstream.JetStream, nam
 		t.Fatalf("stream %s: %v", name, err)
 	}
 	return s.CachedInfo().Config
+}
+
+func consumerConfig(ctx context.Context, t *testing.T, js jetstream.JetStream, name string) jetstream.ConsumerConfig {
+	t.Helper()
+	c, err := js.Consumer(ctx, "JOBS", name)
+	if err != nil {
+		t.Fatalf("consumer %s: %v", name, err)
+	}
+	return c.CachedInfo().Config
+}
+
+// createOldJobEvents creates JOB_EVENTS as defined before
+// job.review_requested.> was added: the current config with the old
+// three subjects.
+func createOldJobEvents(ctx context.Context, t *testing.T, js jetstream.JetStream) {
+	t.Helper()
+	for _, cfg := range topology.Streams() {
+		if cfg.Name != "JOB_EVENTS" {
+			continue
+		}
+		cfg.Subjects = []string{"job.started.>", "job.completed.>", "job.failed.>"}
+		if _, err := js.CreateStream(ctx, cfg); err != nil {
+			t.Fatalf("create stream JOB_EVENTS: %v", err)
+		}
+		return
+	}
+	t.Fatal("topology.Streams() has no JOB_EVENTS")
+}
+
+func sameSet(a, b []string) bool {
+	a, b = slices.Clone(a), slices.Clone(b)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
 }
 
 // assertAllActions checks that changes cover every defined stream and
