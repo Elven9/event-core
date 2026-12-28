@@ -30,6 +30,7 @@ services:
       dockerfile: cmd/provision/Dockerfile
     environment:
       NATS_URL: nats://nats:4222
+      EVENT_CORE_POOLS: ${EVENT_CORE_POOLS:-}
     depends_on:
       nats:
         condition: service_healthy

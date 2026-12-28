@@ -130,3 +130,63 @@ func TestProvisionDryRunOnEmptyServerExitsZero(t *testing.T) {
 		t.Fatalf("second dry run: exit code = %d, stdout = %q; want JOBS still to be created", code, stdout)
 	}
 }
+
+func TestProvisionPoolsFlagWinsOverEnv(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+
+	code, stdout, stderr := runProvision(t, map[string]string{"EVENT_CORE_POOLS": "personal"},
+		"--nats-url", srv.URL(), "--pools", "company")
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr: %s", code, stderr)
+	}
+	for _, want := range []string{"consumer worker-company_echo create", "consumer worker-default_echo create"} {
+		if !strings.Contains(stdout, want+"\n") {
+			t.Fatalf("stdout = %q, want line %q", stdout, want)
+		}
+	}
+	if strings.Contains(stdout, "worker-personal_") {
+		t.Fatalf("stdout = %q, want no consumers of pool personal from the env", stdout)
+	}
+}
+
+func TestProvisionUsesPoolsFromEnv(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+
+	code, stdout, stderr := runProvision(t, map[string]string{"EVENT_CORE_POOLS": "company, personal"}, "--nats-url", srv.URL())
+
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0; stderr: %s", code, stderr)
+	}
+	for _, want := range []string{"consumer worker-company_echo create", "consumer worker-personal_echo create", "consumer worker-default_echo create"} {
+		if !strings.Contains(stdout, want+"\n") {
+			t.Fatalf("stdout = %q, want line %q", stdout, want)
+		}
+	}
+}
+
+func TestProvisionInvalidPoolExitsOne(t *testing.T) {
+	t.Parallel()
+
+	code, _, stderr := runProvision(t, nil, "--nats-url", unreachableURL, "--pools", "Bad")
+
+	if code != 1 || !strings.Contains(stderr, "Bad") {
+		t.Fatalf("exit code = %d, stderr = %q; want 1 naming the pool Bad", code, stderr)
+	}
+}
+
+func TestProvisionWarnsAboutConsumerOfUnlistedPool(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	if code, _, stderr := runProvision(t, nil, "--nats-url", srv.URL(), "--pools", "company"); code != 0 {
+		t.Fatalf("first run exit code = %d, want 0; stderr: %s", code, stderr)
+	}
+
+	code, _, stderr := runProvision(t, nil, "--nats-url", srv.URL())
+
+	if code != 0 || !strings.Contains(stderr, "warning: consumer worker-company_echo") {
+		t.Fatalf("exit code = %d, stderr = %q; want 0 and a warning about worker-company_echo", code, stderr)
+	}
+}
