@@ -18,6 +18,7 @@ func TestPushWithSameJobIDQueuesOnce(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
 	stream := createJobsStream(t, srv)
+	createEchoConsumer(t, srv)
 	conn := connect(t, srv)
 
 	for range 2 {
@@ -39,6 +40,7 @@ func TestPushStoresJobWithPayloadAndSource(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
 	stream := createJobsStream(t, srv)
+	createEchoConsumer(t, srv)
 	conn := connect(t, srv)
 	attrs := map[string]string{"correlation": "c-1"}
 	before := time.Now()
@@ -95,9 +97,21 @@ func TestPushNonJobReturnsErrNotAJob(t *testing.T) {
 	}
 }
 
-func TestPushWithoutJobsStreamReturnsErrNoStream(t *testing.T) {
+func TestPushWithoutJobsStreamReturnsErrNoConsumer(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	conn := connect(t, srv)
+
+	_, err := client.Push(ctxTimeout(t), conn, echo("hi"))
+	if !errors.Is(err, client.ErrNoConsumer) {
+		t.Fatalf("Push() error = %v, want ErrNoConsumer", err)
+	}
+}
+
+func TestPushWithoutStreamForSubjectReturnsErrNoStream(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	createJobsStreamElsewhere(t, srv)
 	conn := connect(t, srv)
 
 	_, err := client.Push(ctxTimeout(t), conn, echo("hi"))
@@ -109,6 +123,7 @@ func TestPushWithoutJobsStreamReturnsErrNoStream(t *testing.T) {
 func TestPushWithoutAckReturnsErrPublishTimeout(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	createJobsStreamElsewhere(t, srv)
 	nc, _ := rawConn(t, srv)
 	// A plain subscriber takes the publish but never acks it, so the
 	// client waits for an ack until the ctx deadline.

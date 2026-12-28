@@ -51,11 +51,11 @@ const (
 
 // Job is a job as handed to a worker.
 type Job[T proto.Message] struct {
-	ID, Kind   string
-	Attempt    uint32 // 1-based
-	CreatedAt  time.Time
-	Attributes map[string]string
-	Payload    T
+	ID, Kind, Pool string
+	Attempt        uint32 // 1-based
+	CreatedAt      time.Time
+	Attributes     map[string]string
+	Payload        T
 }
 
 type deliveryState int
@@ -96,6 +96,7 @@ func newDelivery[T proto.Message](s *subscription, msg jetstream.Msg, job *event
 		Job: Job[T]{
 			ID:         job.GetId(),
 			Kind:       s.kind.Kind,
+			Pool:       job.GetPool(),
 			Attempt:    attempt,
 			CreatedAt:  subscribeCreatedAt(job.GetCreatedAt()),
 			Attributes: job.GetAttributes(),
@@ -135,6 +136,7 @@ func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
 		return &eventcorev1.JobCompleted{
 			JobId:      d.Job.ID,
 			Kind:       d.Job.Kind,
+			Pool:       d.Job.Pool,
 			Attempt:    d.Job.Attempt,
 			WorkerId:   d.sub.opts.workerID,
 			Duration:   duration,
@@ -163,6 +165,7 @@ func (d *Delivery[T]) RequestReview(results ...*eventcorev1.ObjectRef) error {
 		return &eventcorev1.JobReviewRequested{
 			JobId:      d.Job.ID,
 			Kind:       d.Job.Kind,
+			Pool:       d.Job.Pool,
 			Attempt:    d.Job.Attempt,
 			WorkerId:   d.sub.opts.workerID,
 			Duration:   duration,
@@ -272,6 +275,7 @@ func (d *Delivery[T]) recordFailure(reason string, willRetry bool, delay time.Du
 	d.sub.publishJobFailed(&eventcorev1.JobFailed{
 		JobId:      d.Job.ID,
 		Kind:       d.Job.Kind,
+		Pool:       d.Job.Pool,
 		Attempt:    d.Job.Attempt,
 		WorkerId:   d.sub.opts.workerID,
 		Duration:   durationpb.New(d.runDuration()),
@@ -461,6 +465,7 @@ func (d *Delivery[T]) expireHeartbeat() {
 	d.sub.publishJobFailed(&eventcorev1.JobFailed{
 		JobId:      d.Job.ID,
 		Kind:       d.Job.Kind,
+		Pool:       d.Job.Pool,
 		Attempt:    d.Job.Attempt,
 		WorkerId:   d.sub.opts.workerID,
 		Duration:   durationpb.New(duration),

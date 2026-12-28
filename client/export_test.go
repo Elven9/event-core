@@ -68,6 +68,13 @@ func OutboxPublish(c *Conn, ev proto.Message, jobID string) OutboxResult {
 	return c.outbox.publish(ev, jobID)
 }
 
+// ConsumerChecks returns how many consumer checks Push sent on c.
+func ConsumerChecks(c *Conn) int {
+	c.consumersMu.Lock()
+	defer c.consumersMu.Unlock()
+	return c.consumerChecks
+}
+
 // IsConnected reports whether c's NATS connection is up.
 func IsConnected(c *Conn) bool {
 	return c.nc.IsConnected()

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -68,6 +69,10 @@ type Conn struct {
 	logger *slog.Logger
 	closed chan struct{} // closed when nc is closed
 	outbox *outbox       // retries outcome events; started by Connect
+
+	consumersMu    sync.Mutex
+	consumers      map[string]struct{} // "pool/kind" pairs whose consumer Push found
+	consumerChecks int                 // consumer checks Push sent, for tests
 }
 
 // Connect connects to NATS. ctx bounds the initial connect: when its
