@@ -48,7 +48,7 @@ func TestExporterCountsJobsFinishedThroughClient(t *testing.T) {
 
 	// The payload text tells the worker how to finish the job. "retry"
 	// is retried once and then done, so it runs twice.
-	for _, text := range []string{"done", "retry", "permanent"} {
+	for _, text := range []string{"done", "retry", "permanent", "review"} {
 		if _, err := client.Push(ctx, conn, &eventcoretestv1.EchoJob{Text: text}); err != nil {
 			t.Fatalf("Push(%s) error = %v", text, err)
 		}
@@ -63,6 +63,8 @@ func TestExporterCountsJobsFinishedThroughClient(t *testing.T) {
 			switch {
 			case d.Job.Payload.GetText() == "permanent":
 				err = d.Fail(client.Permanent(errors.New("bad input")))
+			case d.Job.Payload.GetText() == "review":
+				err = d.RequestReview()
 			case d.Job.Payload.GetText() == "retry" && d.Job.Attempt == 1:
 				err = d.Fail(client.Retry(errors.New("busy"), 50*time.Millisecond))
 			default:
@@ -75,15 +77,18 @@ func TestExporterCountsJobsFinishedThroughClient(t *testing.T) {
 	}()
 
 	want := []string{
-		`eventcore_events_total{source="e2e-client",type="eventcore.v1.Job"} 3`,
-		`eventcore_events_total{source="e2e-client",type="eventcore.v1.JobStarted"} 4`,
+		`eventcore_events_total{source="e2e-client",type="eventcore.v1.Job"} 4`,
+		`eventcore_events_total{source="e2e-client",type="eventcore.v1.JobStarted"} 5`,
 		`eventcore_events_total{source="e2e-client",type="eventcore.v1.JobCompleted"} 2`,
+		`eventcore_events_total{source="e2e-client",type="eventcore.v1.JobReviewRequested"} 1`,
 		`eventcore_events_total{source="e2e-client",type="eventcore.v1.JobFailed"} 2`,
-		`eventcore_jobs_total{kind="echo",outcome="started"} 4`,
+		`eventcore_jobs_total{kind="echo",outcome="started"} 5`,
 		`eventcore_jobs_total{kind="echo",outcome="completed"} 2`,
+		`eventcore_jobs_total{kind="echo",outcome="review_requested"} 1`,
 		`eventcore_jobs_total{kind="echo",outcome="retry"} 1`,
 		`eventcore_jobs_total{kind="echo",outcome="failed"} 1`,
 		`eventcore_job_duration_seconds_count{kind="echo",outcome="completed"} 2`,
+		`eventcore_job_duration_seconds_count{kind="echo",outcome="review_requested"} 1`,
 		`eventcore_job_duration_seconds_count{kind="echo",outcome="retry"} 1`,
 		`eventcore_job_duration_seconds_count{kind="echo",outcome="failed"} 1`,
 	}
