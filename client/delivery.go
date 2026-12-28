@@ -112,10 +112,18 @@ func newDelivery[T proto.Message](s *subscription, msg jetstream.Msg, job *event
 func (d *Delivery[T]) Context() context.Context { return d.ctx }
 
 // Done records the job as completed with the given results and acks it.
-// If JobCompleted can't be published, the job is given back for another
-// attempt and Done returns ErrNotRecorded. It returns ErrExpired when
-// the context was already canceled and ErrAlreadyFinished when the
-// delivery was already finished.
+// Nil means JobCompleted was stored, or queued for retry.
+//
+// With attempts left, JobCompleted gets one try; if it fails, the job
+// is given back for another attempt and Done returns ErrNotRecorded.
+// On the job's last attempt JobCompleted goes through the outbox: if
+// the first try fails, it is queued and retried in the background, the
+// message is acked once (best effort) and Done returns nil. Only if the
+// outbox drops it (queue full or connection closing) is the message
+// given back and ErrNotRecorded returned.
+//
+// It returns ErrExpired when the context was already canceled and
+// ErrAlreadyFinished when the delivery was already finished.
 func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
 	return d.succeed("done", func(duration *durationpb.Duration) proto.Message {
 		return &eventcorev1.JobCompleted{
@@ -131,10 +139,18 @@ func (d *Delivery[T]) Done(results ...*eventcorev1.ObjectRef) error {
 }
 
 // RequestReview records that the job's results need a review and acks
-// it; the job is finished. Any kind may call it. If JobReviewRequested
-// can't be published, the job is given back for another attempt, if
-// any are left, and RequestReview returns ErrNotRecorded. It returns
-// ErrExpired when the context was already canceled and
+// it; the job is finished. Any kind may call it. Nil means
+// JobReviewRequested was stored, or queued for retry.
+//
+// With attempts left, JobReviewRequested gets one try; if it fails, the
+// job is given back for another attempt and RequestReview returns
+// ErrNotRecorded. On the job's last attempt it goes through the outbox,
+// as with Done: a failed first try is queued for retry, the message is
+// acked once (best effort) and RequestReview returns nil. Only if the
+// outbox drops it (queue full or connection closing) is the message
+// given back and ErrNotRecorded returned.
+//
+// It returns ErrExpired when the context was already canceled and
 // ErrAlreadyFinished when the delivery was already finished.
 func (d *Delivery[T]) RequestReview(results ...*eventcorev1.ObjectRef) error {
 	return d.succeed("request review", func(duration *durationpb.Duration) proto.Message {
@@ -152,8 +168,10 @@ func (d *Delivery[T]) RequestReview(results ...*eventcorev1.ObjectRef) error {
 
 // succeed finishes the delivery by publishing the event built by event
 // and double-acking the message, the path Done and RequestReview share.
-// If the event can't be published, it naks without delay and returns
-// ErrNotRecorded. op names the call in errors and logs.
+// With attempts left, if the event can't be published, it naks without
+// delay and returns ErrNotRecorded; on the last attempt the event goes
+// through the outbox (see succeedLast). op names the call in errors and
+// logs.
 func (d *Delivery[T]) succeed(op string, event func(duration *durationpb.Duration) proto.Message) error {
 	if err := d.begin(); err != nil {
 		return err
@@ -161,6 +179,9 @@ func (d *Delivery[T]) succeed(op string, event func(duration *durationpb.Duratio
 	defer d.finish()
 
 	msg := event(durationpb.New(d.runDuration()))
+	if !d.sub.attemptsLeft(d.Job.Attempt) {
+		return d.succeedLast(op, msg)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), pushAckTimeout)
 	defer cancel()
 	if _, err := bus.Publish(ctx, d.sub.conn.nc, d.sub.conn.js, d.sub.conn.cfg.Name, msg, ""); err != nil {
@@ -173,6 +194,36 @@ func (d *Delivery[T]) succeed(op string, event func(duration *durationpb.Duratio
 		return fmt.Errorf("client: %s job %s: ack: %w", op, d.Job.ID, err)
 	}
 	return nil
+}
+
+// succeedLast is succeed on the job's last attempt. The server won't
+// deliver the job again, so giving it back can't help: msg goes through
+// the outbox instead. Stored, the message is double-acked as usual.
+// Queued for retry, the double ack is tried once, a failure is only
+// logged, and the result is nil. Dropped by the outbox, the message is
+// given back (best effort) and ErrNotRecorded returned.
+func (d *Delivery[T]) succeedLast(op string, msg proto.Message) error {
+	name := string(msg.ProtoReflect().Descriptor().Name())
+	res := d.sub.conn.outbox.publish(msg, d.Job.ID)
+	if res == outboxDropped {
+		if err := d.msg.Nak(); err != nil {
+			d.log.Warn("client: "+op+": nak after dropped "+name, "error", err)
+		}
+		return fmt.Errorf("%w: job %s: %s dropped by the outbox", ErrNotRecorded, d.Job.ID, name)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), pushAckTimeout)
+	defer cancel()
+	err := d.msg.DoubleAck(ctx)
+	switch {
+	case err == nil:
+		return nil
+	case res == outboxQueued:
+		// MaxDeliver is reached: the server won't deliver it again.
+		d.log.Warn("client: "+op+": ack after queued "+name, "error", err)
+		return nil
+	default:
+		return fmt.Errorf("client: %s job %s: ack: %w", op, d.Job.ID, err)
+	}
 }
 
 // Fail records the attempt as failed. The job is retried after a

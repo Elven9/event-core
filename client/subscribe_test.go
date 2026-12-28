@@ -22,7 +22,10 @@ import (
 // a third of it.
 const testAckWait = time.Second
 
-type echoDelivery = client.Delivery[*eventcoretestv1.EchoJob]
+type (
+	echoDelivery     = client.Delivery[*eventcoretestv1.EchoJob]
+	echoOnceDelivery = client.Delivery[*eventcoretestv1.EchoOnceJob]
+)
 
 func TestSubscribeHandsOverJobWithPayloadAndMetadata(t *testing.T) {
 	t.Parallel()
@@ -372,6 +375,26 @@ func (w *workerEnv) push(t *testing.T) string {
 func (w *workerEnv) subscribe(t *testing.T, opts ...client.SubscribeOption) <-chan *echoDelivery {
 	t.Helper()
 	ch, err := client.Subscribe[*eventcoretestv1.EchoJob](t.Context(), w.conn, opts...)
+	if err != nil {
+		t.Fatalf("Subscribe() error = %v", err)
+	}
+	return ch
+}
+
+// pushOnce pushes an echo_once job and returns its ID.
+func (w *workerEnv) pushOnce(t *testing.T) string {
+	t.Helper()
+	id, err := client.Push(ctxTimeout(t), w.conn, &eventcoretestv1.EchoOnceJob{Text: "hi"})
+	if err != nil {
+		t.Fatalf("Push() error = %v", err)
+	}
+	return id
+}
+
+// subscribeOnce subscribes to echo_once jobs until the test ends.
+func (w *workerEnv) subscribeOnce(t *testing.T, opts ...client.SubscribeOption) <-chan *echoOnceDelivery {
+	t.Helper()
+	ch, err := client.Subscribe[*eventcoretestv1.EchoOnceJob](t.Context(), w.conn, opts...)
 	if err != nil {
 		t.Fatalf("Subscribe() error = %v", err)
 	}

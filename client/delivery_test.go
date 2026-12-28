@@ -172,6 +172,58 @@ func TestFailWhileServerUnreachableStoresJobFailedAfterReconnect(t *testing.T) {
 	}
 }
 
+func TestDoneOnLastAttemptWhileServerUnreachableReturnsNilAndStoresJobCompletedAfterReconnect(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo_once", 1)
+	id := w.pushOnce(t)
+	d := receive(t, w.subscribeOnce(t))
+	w.cut(t)
+
+	if err := d.Done(); err != nil {
+		t.Fatalf("Done() error = %v, want nil (queued for retry)", err)
+	}
+	w.proxy.restore()
+
+	var done eventcorev1.JobCompleted
+	w.waitEvent(t, "job.completed.echo_once", &done)
+	if done.GetJobId() != id || done.GetAttempt() != 1 {
+		t.Fatalf("JobCompleted = %v, want job_id %s, attempt 1", &done, id)
+	}
+}
+
+func TestRequestReviewOnLastAttemptWhileServerUnreachableReturnsNilAndStoresJobReviewRequestedAfterReconnect(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo_once", 1)
+	id := w.pushOnce(t)
+	d := receive(t, w.subscribeOnce(t))
+	w.cut(t)
+
+	if err := d.RequestReview(); err != nil {
+		t.Fatalf("RequestReview() error = %v, want nil (queued for retry)", err)
+	}
+	w.proxy.restore()
+
+	var review eventcorev1.JobReviewRequested
+	w.waitEvent(t, "job.review_requested.echo_once", &review)
+	if review.GetJobId() != id || review.GetAttempt() != 1 {
+		t.Fatalf("JobReviewRequested = %v, want job_id %s, attempt 1", &review, id)
+	}
+}
+
+func TestDoneWithAttemptsLeftWhileServerUnreachableReturnsErrNotRecorded(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo", 5)
+	w.push(t)
+	d := receive(t, w.subscribe(t))
+	w.cut(t)
+
+	err := d.Done()
+
+	if !errors.Is(err, client.ErrNotRecorded) {
+		t.Fatalf("Done() error = %v, want ErrNotRecorded", err)
+	}
+}
+
 func TestDoneWhenJobCompletedNotPublishedReturnsErrNotRecordedAndRedelivers(t *testing.T) {
 	t.Parallel()
 	w := newWorkerEnv(t, testAckWait, 5)
