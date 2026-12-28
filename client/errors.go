@@ -23,7 +23,10 @@ var (
 	// the same job ID; deduplication prevents duplicates.
 	ErrPublishTimeout = errors.New("client: no JetStream ack in time")
 	// ErrNotRecorded means JobCompleted or JobReviewRequested couldn't be
-	// published, so the job will run again if attempts are left.
+	// published and the job was given back, so it runs again. Done and
+	// RequestReview return it only when attempts are left: on the last
+	// attempt the event is queued in the outbox for retry instead, unless
+	// the outbox drops it (queue full or connection closing).
 	ErrNotRecorded = errors.New("client: job completion not recorded")
 	// ErrExpired means the delivery's context was already canceled.
 	ErrExpired = errors.New("client: delivery expired")
@@ -33,6 +36,7 @@ var (
 	// ErrNilError means Fail was called with a nil error.
 	ErrNilError = errors.New("client: Fail called with nil error")
 	// ErrInvalidOption means a Config field or an option is invalid, e.g.
-	// an empty Name.
+	// an empty Name, WebSocketHeaders with a URL that isn't ws:// or
+	// wss://, or a PingInterval outside 1s..10m.
 	ErrInvalidOption = errors.New("client: invalid option")
 )

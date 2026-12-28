@@ -22,7 +22,10 @@ import (
 // a third of it.
 const testAckWait = time.Second
 
-type echoDelivery = client.Delivery[*eventcoretestv1.EchoJob]
+type (
+	echoDelivery     = client.Delivery[*eventcoretestv1.EchoJob]
+	echoOnceDelivery = client.Delivery[*eventcoretestv1.EchoOnceJob]
+)
 
 func TestSubscribeHandsOverJobWithPayloadAndMetadata(t *testing.T) {
 	t.Parallel()
@@ -252,9 +255,9 @@ func TestShutdownRedeliversDeliveryNotFinishedWithinGrace(t *testing.T) {
 	}
 }
 
-// workerEnv is a broker with JOBS, JOB_EVENTS and a worker-echo
-// consumer with a test-chosen AckWait and MaxDeliver, plus a client
-// connection.
+// workerEnv is a broker with JOBS, JOB_EVENTS and a worker-<kind>
+// consumer (worker-echo unless chosen otherwise) with a test-chosen
+// AckWait and MaxDeliver, plus a client connection.
 type workerEnv struct {
 	srv      *testkit.Server
 	conn     *client.Conn
@@ -270,9 +273,16 @@ func newWorkerEnv(t *testing.T, ackWait time.Duration, maxDeliver int) *workerEn
 	return newWorkerEnvOn(t, srv, ackWait, maxDeliver, client.Config{})
 }
 
-// newWorkerEnvOn creates the topology on srv and connects with cfg (URL,
-// Name and Logger are filled in).
+// newWorkerEnvOn creates the topology on srv with a worker-echo
+// consumer and connects with cfg (Name is filled in, and URL and Logger
+// when unset).
 func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, maxDeliver int, cfg client.Config) *workerEnv {
+	t.Helper()
+	return newWorkerEnvFor(t, srv, "echo", ackWait, maxDeliver, cfg)
+}
+
+// newWorkerEnvFor is newWorkerEnvOn with a worker-<kind> consumer.
+func newWorkerEnvFor(t *testing.T, srv *testkit.Server, kind string, ackWait time.Duration, maxDeliver int, cfg client.Config) *workerEnv {
 	t.Helper()
 	_, js := rawConn(t, srv)
 	w := &workerEnv{srv: srv, js: js}
@@ -289,8 +299,8 @@ func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, ma
 		}
 	}
 	cons, err := js.CreateConsumer(ctxTimeout(t), "JOBS", jetstream.ConsumerConfig{
-		Durable:       "worker-echo",
-		FilterSubject: "job.run.echo",
+		Durable:       "worker-" + kind,
+		FilterSubject: "job.run." + kind,
 		AckPolicy:     jetstream.AckExplicitPolicy,
 		AckWait:       ackWait,
 		MaxDeliver:    maxDeliver,
@@ -302,13 +312,18 @@ func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, ma
 	}
 	w.consumer = cons
 
-	cfg.URL, cfg.Name = srv.URL(), "test-worker"
+	if cfg.URL == "" {
+		cfg.URL = srv.URL()
+	}
+	cfg.Name = "test-worker"
 	if cfg.ReconnectWait == 0 {
 		cfg.ReconnectWait = 100 * time.Millisecond
 	}
-	// Deliveries can outlive the test by their shutdown grace; a
-	// t-bound logger would panic then.
-	cfg.Logger = slog.New(slog.DiscardHandler)
+	if cfg.Logger == nil {
+		// Deliveries can outlive the test by their shutdown grace; a
+		// t-bound logger would panic then.
+		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
 	conn, err := client.Connect(ctxTimeout(t), cfg)
 	if err != nil {
 		t.Fatalf("Connect() error = %v", err)
@@ -316,6 +331,34 @@ func newWorkerEnvOn(t *testing.T, srv *testkit.Server, ackWait time.Duration, ma
 	t.Cleanup(func() { _ = conn.Close() })
 	w.conn = conn
 	return w
+}
+
+// cutWorkerEnv is a workerEnv whose client connects through a
+// cutProxy, so a test can make the server unreachable and bring it back.
+type cutWorkerEnv struct {
+	*workerEnv
+	proxy *cutProxy
+	logs  *logRecorder
+}
+
+// newCutWorkerEnv is newWorkerEnvFor behind a cutProxy, with a
+// testAckWait consumer worker-<kind>, recorded logs and an outbox that
+// retries quickly.
+func newCutWorkerEnv(t *testing.T, kind string, maxDeliver int) *cutWorkerEnv {
+	t.Helper()
+	srv := testkit.RunServer(t, testkit.WithoutTopology())
+	proxy := newCutProxy(t, srv)
+	logs := &logRecorder{}
+	w := newWorkerEnvFor(t, srv, kind, testAckWait, maxDeliver, client.Config{URL: proxy.URL(), Logger: slog.New(logs)})
+	client.SetOutboxLimits(w.conn, fastOutbox)
+	return &cutWorkerEnv{workerEnv: w, proxy: proxy, logs: logs}
+}
+
+// cut makes the server unreachable and waits until the client notices.
+func (w *cutWorkerEnv) cut(t *testing.T) {
+	t.Helper()
+	w.proxy.cut()
+	waitFor(t, "client to see the disconnect", func() bool { return !client.IsConnected(w.conn) })
 }
 
 // push pushes an echo job with attribute corr=c-1 and returns its ID.
@@ -332,6 +375,26 @@ func (w *workerEnv) push(t *testing.T) string {
 func (w *workerEnv) subscribe(t *testing.T, opts ...client.SubscribeOption) <-chan *echoDelivery {
 	t.Helper()
 	ch, err := client.Subscribe[*eventcoretestv1.EchoJob](t.Context(), w.conn, opts...)
+	if err != nil {
+		t.Fatalf("Subscribe() error = %v", err)
+	}
+	return ch
+}
+
+// pushOnce pushes an echo_once job and returns its ID.
+func (w *workerEnv) pushOnce(t *testing.T) string {
+	t.Helper()
+	id, err := client.Push(ctxTimeout(t), w.conn, &eventcoretestv1.EchoOnceJob{Text: "hi"})
+	if err != nil {
+		t.Fatalf("Push() error = %v", err)
+	}
+	return id
+}
+
+// subscribeOnce subscribes to echo_once jobs until the test ends.
+func (w *workerEnv) subscribeOnce(t *testing.T, opts ...client.SubscribeOption) <-chan *echoOnceDelivery {
+	t.Helper()
+	ch, err := client.Subscribe[*eventcoretestv1.EchoOnceJob](t.Context(), w.conn, opts...)
 	if err != nil {
 		t.Fatalf("Subscribe() error = %v", err)
 	}
@@ -370,16 +433,6 @@ func (w *workerEnv) waitEvent(t *testing.T, subject string, msg proto.Message) {
 	}
 }
 
-// eventCount returns how many events JOB_EVENTS holds on subject.
-func (w *workerEnv) eventCount(t *testing.T, subject string) uint64 {
-	t.Helper()
-	info, err := w.events.Info(ctxTimeout(t), jetstream.WithSubjectFilter(subject))
-	if err != nil {
-		t.Fatalf("stream info: %v", err)
-	}
-	return info.State.Subjects[subject]
-}
-
 // waitJobsEmpty waits until JOBS holds no message, i.e. the job was
 // acked or terminated.
 func (w *workerEnv) waitJobsEmpty(t *testing.T) {
@@ -393,12 +446,12 @@ func (w *workerEnv) waitJobsEmpty(t *testing.T) {
 	}
 }
 
-func receive(t *testing.T, ch <-chan *echoDelivery) *echoDelivery {
+func receive[T proto.Message](t *testing.T, ch <-chan *client.Delivery[T]) *client.Delivery[T] {
 	t.Helper()
 	return receiveWithin(t, ch, testTimeout)
 }
 
-func receiveWithin(t *testing.T, ch <-chan *echoDelivery, timeout time.Duration) *echoDelivery {
+func receiveWithin[T proto.Message](t *testing.T, ch <-chan *client.Delivery[T], timeout time.Duration) *client.Delivery[T] {
 	t.Helper()
 	select {
 	case d, ok := <-ch:

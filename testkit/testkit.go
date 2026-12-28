@@ -8,6 +8,7 @@ package testkit
 import (
 	"context"
 	"net"
+	"net/url"
 	"strconv"
 	"testing"
 	"time"
@@ -31,6 +32,7 @@ const provisionTimeout = 10 * time.Second
 type config struct {
 	withoutTopology  bool
 	withoutJetStream bool
+	withWebSocket    bool
 }
 
 // Option changes how RunServer starts the server.
@@ -49,6 +51,13 @@ func WithoutJetStream() Option {
 		c.withoutJetStream = true
 		c.withoutTopology = true
 	}
+}
+
+// WithWebSocket also starts the server's WebSocket listener on 127.0.0.1
+// with a random free port and without TLS. Server.WebSocketURL returns
+// its URL.
+func WithWebSocket() Option {
+	return func(c *config) { c.withWebSocket = true }
 }
 
 // Server is an embedded nats-server running inside the test process.
@@ -73,6 +82,13 @@ func RunServer(t testing.TB, opts ...Option) *Server {
 		Port:   server.RANDOM_PORT,
 		NoLog:  true,
 		NoSigs: true,
+	}
+	if cfg.withWebSocket {
+		sopts.Websocket = server.WebsocketOpts{
+			Host:  "127.0.0.1",
+			Port:  server.RANDOM_PORT,
+			NoTLS: true,
+		}
 	}
 	if !cfg.withoutJetStream {
 		sopts.JetStream = true
@@ -117,23 +133,55 @@ func (s *Server) URL() string {
 	return "nats://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(s.port()))
 }
 
-// Restart stops the server and starts it again on the same port with
+// WebSocketURL returns the WebSocket URL of the server,
+// ws://127.0.0.1:<port>. It returns "" when the server was started
+// without WithWebSocket.
+func (s *Server) WebSocketURL() string {
+	if s.opts.Websocket.Port == 0 {
+		return ""
+	}
+	return "ws://" + net.JoinHostPort("127.0.0.1", strconv.Itoa(s.wsPort()))
+}
+
+// Restart stops the server and starts it again on the same ports with
 // the same JetStream store dir, so stored data survives.
 func (s *Server) Restart(t testing.TB) {
 	t.Helper()
 
 	port := s.port()
+	var wsPort int
+	if s.opts.Websocket.Port != 0 {
+		wsPort = s.wsPort()
+	}
 	s.srv.Shutdown()
 	s.srv.WaitForShutdown()
 
 	opts := s.opts.Clone()
 	opts.Port = port
+	if wsPort != 0 {
+		opts.Websocket.Port = wsPort
+	}
 	s.srv = start(t, opts)
 }
 
 // port returns the port the server actually listens on.
 func (s *Server) port() int {
 	return s.srv.Addr().(*net.TCPAddr).Port
+}
+
+// wsPort returns the port the WebSocket listener actually listens on.
+// nats-server records it in its options once it listens, and reports it
+// only through its WebSocket URL.
+func (s *Server) wsPort() int {
+	u, err := url.Parse(s.srv.WebsocketURL())
+	if err != nil {
+		return 0
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return 0
+	}
+	return port
 }
 
 // start creates and starts a server and waits until it is ready for

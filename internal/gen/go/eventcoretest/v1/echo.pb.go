@@ -67,6 +67,52 @@ func (x *EchoJob) GetText() string {
 	return ""
 }
 
+// EchoOnceJob is the test-only job payload with a single attempt, for
+// tests of a job's last attempt.
+type EchoOnceJob struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Text          string                 `protobuf:"bytes,1,opt,name=text,proto3" json:"text,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *EchoOnceJob) Reset() {
+	*x = EchoOnceJob{}
+	mi := &file_eventcoretest_v1_echo_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *EchoOnceJob) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*EchoOnceJob) ProtoMessage() {}
+
+func (x *EchoOnceJob) ProtoReflect() protoreflect.Message {
+	mi := &file_eventcoretest_v1_echo_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use EchoOnceJob.ProtoReflect.Descriptor instead.
+func (*EchoOnceJob) Descriptor() ([]byte, []int) {
+	return file_eventcoretest_v1_echo_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *EchoOnceJob) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
 var File_eventcoretest_v1_echo_proto protoreflect.FileDescriptor
 
 const file_eventcoretest_v1_echo_proto_rawDesc = "" +
@@ -75,7 +121,10 @@ const file_eventcoretest_v1_echo_proto_rawDesc = "" +
 	"\aEchoJob\x12\x12\n" +
 	"\x04text\x18\x01 \x01(\tR\x04text:\n" +
 	"\xca\xf3\x18\x06\n" +
-	"\x04echoBOZMgithub.com/Elven9/event-core/internal/gen/go/eventcoretest/v1;eventcoretestv1b\x06proto3"
+	"\x04echo\"4\n" +
+	"\vEchoOnceJob\x12\x12\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text:\x11\xca\xf3\x18\r\n" +
+	"\techo_once\x10\x01BOZMgithub.com/Elven9/event-core/internal/gen/go/eventcoretest/v1;eventcoretestv1b\x06proto3"
 
 var (
 	file_eventcoretest_v1_echo_proto_rawDescOnce sync.Once
@@ -89,9 +138,10 @@ func file_eventcoretest_v1_echo_proto_rawDescGZIP() []byte {
 	return file_eventcoretest_v1_echo_proto_rawDescData
 }
 
-var file_eventcoretest_v1_echo_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
+var file_eventcoretest_v1_echo_proto_msgTypes = make([]protoimpl.MessageInfo, 2)
 var file_eventcoretest_v1_echo_proto_goTypes = []any{
-	(*EchoJob)(nil), // 0: eventcoretest.v1.EchoJob
+	(*EchoJob)(nil),     // 0: eventcoretest.v1.EchoJob
+	(*EchoOnceJob)(nil), // 1: eventcoretest.v1.EchoOnceJob
 }
 var file_eventcoretest_v1_echo_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -112,7 +162,7 @@ func file_eventcoretest_v1_echo_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_eventcoretest_v1_echo_proto_rawDesc), len(file_eventcoretest_v1_echo_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   1,
+			NumMessages:   2,
 			NumExtensions: 0,
 			NumServices:   0,
 		},
