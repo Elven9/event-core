@@ -152,6 +152,74 @@ func TestFillSubjectReplacesPlaceholdersAndValidatesTokens(t *testing.T) {
 	}
 }
 
+func TestFillSubjectRejectsJobWithoutPool(t *testing.T) {
+	t.Parallel()
+	job := &eventcorev1.Job{Kind: "echo"}
+	if got, err := bus.FillSubject(jobRoute(t).Subject, job.ProtoReflect()); err == nil {
+		t.Fatalf("fillSubject() = %q, nil, want an error for the empty pool", got)
+	}
+}
+
+func TestValidatePoolAcceptsOnlyLowercaseNamesUpTo32Bytes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		pool    string
+		wantErr bool
+	}{
+		{"default", false},
+		{"company", false},
+		{"dev-2", false},
+		{strings.Repeat("a", 32), false},
+		{"", true},
+		{"Company", true},
+		{"a_b", true},
+		{"-a", true},
+		{"a.b", true},
+		{strings.Repeat("a", 33), true},
+	}
+	for _, tt := range tests {
+		err := bus.ValidatePool(tt.pool)
+		if (err != nil) != tt.wantErr {
+			t.Errorf("ValidatePool(%q) error = %v, want error %t", tt.pool, err, tt.wantErr)
+		}
+	}
+}
+
+func TestConsumerNameJoinsPoolAndKind(t *testing.T) {
+	t.Parallel()
+	if got, want := bus.ConsumerName("company", "code_implementation"), "worker-company_code_implementation"; got != want {
+		t.Fatalf("ConsumerName() = %q, want %q", got, want)
+	}
+}
+
+func TestJobSubjectMatchesJobRoute(t *testing.T) {
+	t.Parallel()
+	got := bus.JobSubject("company", "code_implementation")
+	if want := "job.run.company.code_implementation"; got != want {
+		t.Fatalf("JobSubject() = %q, want %q", got, want)
+	}
+	job := &eventcorev1.Job{Kind: "code_implementation", Pool: "company"}
+	filled, err := bus.FillSubject(jobRoute(t).Subject, job.ProtoReflect())
+	if err != nil {
+		t.Fatalf("fillSubject() error = %v", err)
+	}
+	if filled != got {
+		t.Fatalf("JobSubject() = %q, but a Job is published on %q", got, filled)
+	}
+}
+
+// jobRoute returns the registered route of eventcore.v1.Job.
+func jobRoute(t *testing.T) bus.Route {
+	t.Helper()
+	for _, r := range bus.Routes() {
+		if r.Type == "eventcore.v1.Job" {
+			return r
+		}
+	}
+	t.Fatal("no route for eventcore.v1.Job")
+	return bus.Route{}
+}
+
 func TestRoutesListsJobEvents(t *testing.T) {
 	t.Parallel()
 	want := []bus.Route{
