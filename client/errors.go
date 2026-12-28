@@ -22,13 +22,13 @@ var (
 	// ErrPublishTimeout means JetStream didn't ack in time. Push again with
 	// the same job ID; deduplication prevents duplicates.
 	ErrPublishTimeout = errors.New("client: no JetStream ack in time")
-	// ErrNotRecorded means JobCompleted couldn't be published, so the job
-	// will run again.
+	// ErrNotRecorded means JobCompleted or JobReviewRequested couldn't be
+	// published, so the job will run again if attempts are left.
 	ErrNotRecorded = errors.New("client: job completion not recorded")
 	// ErrExpired means the delivery's context was already canceled.
 	ErrExpired = errors.New("client: delivery expired")
-	// ErrAlreadyFinished means Done or Fail was called a second time on the
-	// same delivery.
+	// ErrAlreadyFinished means Done, Fail or RequestReview was called on a
+	// delivery that one of them already finished.
 	ErrAlreadyFinished = errors.New("client: delivery already finished")
 	// ErrNilError means Fail was called with a nil error.
 	ErrNilError = errors.New("client: Fail called with nil error")

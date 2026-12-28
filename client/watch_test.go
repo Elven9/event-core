@@ -29,8 +29,9 @@ func TestWatchDeliversLiveEventsInStreamOrder(t *testing.T) {
 	pub.publish(t, client.JobStartedEvent, "echo", "job-1")
 	pub.publish(t, client.JobCompletedEvent, "echo", "job-1")
 	pub.publish(t, client.JobFailedEvent, "echo", "job-2")
+	pub.publish(t, client.JobReviewRequestedEvent, "echo", "job-3")
 
-	want := []client.JobEventType{client.JobStartedEvent, client.JobCompletedEvent, client.JobFailedEvent}
+	want := []client.JobEventType{client.JobStartedEvent, client.JobCompletedEvent, client.JobFailedEvent, client.JobReviewRequestedEvent}
 	for i, typ := range want {
 		ev := nextEvent(t, events)
 		if ev.Seq != uint64(i+1) || ev.Type != typ {
@@ -86,6 +87,24 @@ func TestWatchFiltersByType(t *testing.T) {
 	expectNoEvent(t, events)
 }
 
+func TestWatchTypesReviewRequestedGetsOnlyReviewRequests(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	events := watch(t, connectFastReconnect(t, srv), client.WatchTypes(client.JobReviewRequestedEvent))
+	pub := newEventPublisher(t, srv)
+
+	pub.publish(t, client.JobStartedEvent, "echo", "job-1")
+	pub.publish(t, client.JobReviewRequestedEvent, "echo", "job-1")
+	pub.publish(t, client.JobCompletedEvent, "echo", "job-2")
+	pub.publish(t, client.JobFailedEvent, "echo", "job-3")
+
+	ev := nextEvent(t, events)
+	if ev.Seq != 2 || ev.Type != client.JobReviewRequestedEvent || ev.ReviewRequested.GetJobId() != "job-1" {
+		t.Fatalf("event seq/type/job id = %d/%v/%q, want 2/review_requested/job-1", ev.Seq, ev.Type, ev.ReviewRequested.GetJobId())
+	}
+	expectNoEvent(t, events)
+}
+
 func TestWatchSetsOnlyTheBodyMatchingType(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t)
@@ -95,13 +114,15 @@ func TestWatchSetsOnlyTheBodyMatchingType(t *testing.T) {
 	pub.publish(t, client.JobStartedEvent, "echo", "job-1")
 	pub.publish(t, client.JobCompletedEvent, "echo", "job-1")
 	pub.publish(t, client.JobFailedEvent, "echo", "job-1")
+	pub.publish(t, client.JobReviewRequestedEvent, "echo", "job-1")
 
-	for range 3 {
+	for range 4 {
 		ev := nextEvent(t, events)
 		set := map[client.JobEventType]bool{
-			client.JobStartedEvent:   ev.Started != nil,
-			client.JobCompletedEvent: ev.Completed != nil,
-			client.JobFailedEvent:    ev.Failed != nil,
+			client.JobStartedEvent:         ev.Started != nil,
+			client.JobCompletedEvent:       ev.Completed != nil,
+			client.JobFailedEvent:          ev.Failed != nil,
+			client.JobReviewRequestedEvent: ev.ReviewRequested != nil,
 		}
 		for typ, isSet := range set {
 			if isSet != (typ == ev.Type) {
@@ -261,7 +282,7 @@ func TestWatchWithInvalidOptionReturnsError(t *testing.T) {
 		{"buffer zero", client.WithBuffer(0), client.ErrInvalidOption},
 		{"buffer above 4096", client.WithBuffer(4097), client.ErrInvalidOption},
 		{"type zero", client.WatchTypes(0), client.ErrInvalidOption},
-		{"type above failed", client.WatchTypes(client.JobFailedEvent + 1), client.ErrInvalidOption},
+		{"type above review_requested", client.WatchTypes(client.JobReviewRequestedEvent + 1), client.ErrInvalidOption},
 		{"no types", client.WatchTypes(), client.ErrInvalidOption},
 		{"kind of non-job type", client.WatchKind[*eventcorev1.JobStarted](), client.ErrNotAJob},
 	}
@@ -407,6 +428,8 @@ func (p *eventPublisher) publish(t *testing.T, typ client.JobEventType, kind, jo
 		msg = &eventcorev1.JobCompleted{JobId: jobID, Kind: kind, Attempt: 1}
 	case client.JobFailedEvent:
 		msg = &eventcorev1.JobFailed{JobId: jobID, Kind: kind, Attempt: 1, Reason: "boom"}
+	case client.JobReviewRequestedEvent:
+		msg = &eventcorev1.JobReviewRequested{JobId: jobID, Kind: kind, Attempt: 1}
 	}
 	eventID := typ.String() + "-" + jobID + "-" + kind
 	ctx := ctxTimeout(t)
@@ -431,6 +454,8 @@ func eventJobID(ev client.JobEvent) string {
 		return ev.Completed.GetJobId()
 	case client.JobFailedEvent:
 		return ev.Failed.GetJobId()
+	case client.JobReviewRequestedEvent:
+		return ev.ReviewRequested.GetJobId()
 	}
 	return ""
 }
