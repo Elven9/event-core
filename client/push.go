@@ -32,6 +32,27 @@ func (f pushOptionFunc) applyPush(o *pushOptions) { f(o) }
 type pushOptions struct {
 	jobID      string
 	attributes map[string]string
+	pool       string
+}
+
+// PoolOption is accepted by both Push and Subscribe.
+type PoolOption interface {
+	PushOption
+	SubscribeOption
+}
+
+// poolOption is the PoolOption returned by WithPool.
+type poolOption string
+
+func (p poolOption) applyPush(o *pushOptions)           { o.pool = string(p) }
+func (p poolOption) applySubscribe(o *subscribeOptions) { o.pool = string(p) }
+
+// WithPool sets the pool the job is pushed to. Default "default". The
+// pool must match ^[a-z0-9][a-z0-9-]{0,31}$ and be provisioned. On
+// Subscribe it picks the pool served: the worker receives only jobs
+// pushed to that pool.
+func WithPool(pool string) PoolOption {
+	return poolOption(pool)
 }
 
 // WithJobID sets the job ID instead of a new UUIDv7. Pushing the same ID
@@ -47,13 +68,18 @@ func WithAttributes(a map[string]string) PushOption {
 	return pushOptionFunc(func(o *pushOptions) { o.attributes = a })
 }
 
-// Push publishes a Job carrying payload and returns its ID. The kind
-// comes from the payload's (eventcore.v1.job) option. Push waits at most
+// Push publishes a Job carrying payload to a pool, "default" unless
+// WithPool is given, and returns its ID. The kind comes from the
+// payload's (eventcore.v1.job) option. An invalid pool returns
+// ErrInvalidOption without contacting the server. Push waits at most
 // 5 s, or until the ctx deadline if sooner, for the JetStream ack.
 func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOption) (jobID string, err error) {
-	var o pushOptions
+	o := pushOptions{pool: bus.DefaultPool}
 	for _, opt := range opts {
 		opt.applyPush(&o)
+	}
+	if err := bus.ValidatePool(o.pool); err != nil {
+		return "", fmt.Errorf("%w: push: %w", ErrInvalidOption, err)
 	}
 	kind, err := bus.KindOf(payload)
 	if err != nil {
@@ -78,7 +104,7 @@ func Push(ctx context.Context, c *Conn, payload proto.Message, opts ...PushOptio
 		Payload:     body,
 		CreatedAt:   timestamppb.Now(),
 		Attributes:  o.attributes,
-		Pool:        bus.DefaultPool,
+		Pool:        o.pool,
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, pushAckTimeout)

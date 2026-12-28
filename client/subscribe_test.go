@@ -174,6 +174,7 @@ func TestSubscribeWithInvalidOptionReturnsErrInvalidOption(t *testing.T) {
 		{"zero max run time", client.WithMaxRunTime(0)},
 		{"negative shutdown grace", client.WithShutdownGrace(-time.Second)},
 		{"empty worker id", client.WithWorkerID("")},
+		{"invalid pool", client.WithPool("Bad_Name")},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
