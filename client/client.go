@@ -13,6 +13,9 @@ import (
 
 	"github.com/nats-io/nats.go"
 	"github.com/nats-io/nats.go/jetstream"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/Elven9/event-core/internal/bus"
 )
 
 // Defaults for zero Config fields.
@@ -64,6 +67,7 @@ type Conn struct {
 	cfg    Config // with defaults applied
 	logger *slog.Logger
 	closed chan struct{} // closed when nc is closed
+	outbox *outbox       // retries outcome events; started by Connect
 }
 
 // Connect connects to NATS. ctx bounds the initial connect: when its
@@ -79,6 +83,10 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 		return nil, err
 	}
 	c := &Conn{cfg: cfg, logger: cfg.Logger, closed: make(chan struct{})}
+	// The outbox exists before the connection so the reconnect handler
+	// can signal it; its publisher and connected check only run once an
+	// entry was published, after Connect has set c.nc and c.js.
+	c.outbox = newOutbox(c.publishEvent, func() bool { return c.nc.IsConnected() }, c.closed, c.logger)
 
 	opts := []nats.Option{
 		nats.Name(cfg.Name),
@@ -90,6 +98,7 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 		}),
 		nats.ReconnectHandler(func(nc *nats.Conn) {
 			c.logger.Info("client: reconnected to NATS", "name", cfg.Name, "url", nc.ConnectedUrlRedacted())
+			c.outbox.reconnect()
 		}),
 		nats.ErrorHandler(func(_ *nats.Conn, sub *nats.Subscription, err error) {
 			attrs := []any{"name", cfg.Name, "error", err}
@@ -112,10 +121,12 @@ func Connect(ctx context.Context, cfg Config) (*Conn, error) {
 
 	nc, err := connect(ctx, cfg.URL, opts)
 	if err != nil {
+		c.outbox.close()
 		return nil, fmt.Errorf("client: connect to %s: %w", cfg.URL, err)
 	}
 	js, err := jetstream.New(nc)
 	if err != nil {
+		c.outbox.close()
 		nc.Close()
 		return nil, fmt.Errorf("client: create JetStream handle: %w", err)
 	}
@@ -192,10 +203,19 @@ func isWebSocketURL(url string) bool {
 	return ok && (strings.EqualFold(scheme, "ws") || strings.EqualFold(scheme, "wss"))
 }
 
-// Close drains the connection: it waits for pending publishes and
+// publishEvent publishes one try of an outbox entry with event ID id.
+func (c *Conn) publishEvent(ctx context.Context, ev proto.Message, id string) error {
+	_, err := bus.Publish(ctx, c.nc, c.js, c.cfg.Name, ev, id)
+	return err
+}
+
+// Close stops the outbox from taking new events and waits up to 30 s
+// for its queue to empty, logging the events still queued after that.
+// Then it drains the connection: it waits for pending publishes and
 // subscriptions to finish, then closes it. Calling Close again returns
 // nil.
 func (c *Conn) Close() error {
+	c.outbox.close()
 	if c.nc.IsClosed() {
 		return nil
 	}
