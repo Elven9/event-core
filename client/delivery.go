@@ -40,8 +40,14 @@ var (
 	errDeliveryFinished   = errors.New("client: delivery finished")
 )
 
-// maxRunTimeReason is the JobFailed reason when MaxRunTime passes.
-const maxRunTimeReason = "max run time exceeded"
+// JobFailed reasons the client sets itself.
+const (
+	// maxRunTimeReason is the reason when MaxRunTime passes.
+	maxRunTimeReason = "max run time exceeded"
+	// heartbeatLostReason is the reason when heartbeats failed for
+	// longer than the consumer's ack wait.
+	heartbeatLostReason = "lost connection: heartbeats failed for longer than the ack wait"
+)
 
 // Job is a job as handed to a worker.
 type Job[T proto.Message] struct {
@@ -438,15 +444,30 @@ func (d *Delivery[T]) expireMaxRunTime() {
 	d.cancel(errDeliveryMaxRunTime)
 }
 
+// expireHeartbeat expires a delivery whose heartbeats failed for longer
+// than the ack wait and hands JobFailed to the outbox. There is no
+// message action: the server may already have redelivered the message
+// elsewhere.
 func (d *Delivery[T]) expireHeartbeat() {
 	if !d.settle(deliveryExpired) {
 		return
 	}
-	// No event and no message action: the server may already have
-	// redelivered the message elsewhere.
 	d.log.Warn("client: delivery heartbeats failed for longer than the ack wait", "ack_wait", d.sub.ackWait)
+	duration := d.runDuration()
+	// Canceled first: the outbox's first try can block for up to its
+	// ack timeout, and the worker should see ErrExpired right away.
 	d.cancel(errDeliveryHeartbeat)
 	d.stopTimeout()
+	d.sub.publishJobFailed(&eventcorev1.JobFailed{
+		JobId:      d.Job.ID,
+		Kind:       d.Job.Kind,
+		Attempt:    d.Job.Attempt,
+		WorkerId:   d.sub.opts.workerID,
+		Duration:   durationpb.New(duration),
+		Reason:     truncateReason(heartbeatLostReason),
+		WillRetry:  d.sub.attemptsLeft(d.Job.Attempt),
+		Attributes: d.Job.Attributes,
+	})
 }
 
 func (d *Delivery[T]) expireShutdown() {

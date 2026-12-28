@@ -433,16 +433,6 @@ func (w *workerEnv) waitEvent(t *testing.T, subject string, msg proto.Message) {
 	}
 }
 
-// eventCount returns how many events JOB_EVENTS holds on subject.
-func (w *workerEnv) eventCount(t *testing.T, subject string) uint64 {
-	t.Helper()
-	info, err := w.events.Info(ctxTimeout(t), jetstream.WithSubjectFilter(subject))
-	if err != nil {
-		t.Fatalf("stream info: %v", err)
-	}
-	return info.State.Subjects[subject]
-}
-
 // waitJobsEmpty waits until JOBS holds no message, i.e. the job was
 // acked or terminated.
 func (w *workerEnv) waitJobsEmpty(t *testing.T) {

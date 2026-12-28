@@ -266,7 +266,7 @@ func TestDeliveryPastMaxRunTimeRecordsFailureAndExpires(t *testing.T) {
 	}
 }
 
-func TestDeliveryWithFailingHeartbeatsExpiresWithoutEvent(t *testing.T) {
+func TestDeliveryWithFailingHeartbeatsExpires(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t, testkit.WithoutTopology())
 	// The client stays disconnected for longer than the AckWait after
@@ -284,14 +284,54 @@ func TestDeliveryWithFailingHeartbeatsExpiresWithoutEvent(t *testing.T) {
 	if err := d.Fail(errors.New("late")); !errors.Is(err, client.ErrExpired) {
 		t.Fatalf("Fail() error = %v, want ErrExpired", err)
 	}
-	// A fresh connection: the worker's raw one may still be reconnecting.
-	_, js := rawConn(t, srv)
-	events, err := js.Stream(ctxTimeout(t), "JOB_EVENTS")
-	if err != nil {
-		t.Fatalf("JOB_EVENTS: %v", err)
+}
+
+func TestDeliveryWithLostHeartbeatsOnLastAttemptStoresJobFailedWithoutRetry(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo_once", 1)
+	id := w.pushOnce(t)
+	d := receive(t, w.subscribeOnce(t))
+
+	w.cut(t)
+	waitDone(t, d.Context())
+	w.proxy.restore()
+
+	if !errors.Is(context.Cause(d.Context()), client.ErrExpired) {
+		t.Fatalf("delivery ctx cause = %v, want ErrExpired", context.Cause(d.Context()))
 	}
-	if n := (&workerEnv{events: events}).eventCount(t, "job.failed.echo"); n != 0 {
-		t.Fatalf("JOB_EVENTS holds %d JobFailed events, want 0", n)
+	var failed eventcorev1.JobFailed
+	w.waitEvent(t, "job.failed.echo_once", &failed)
+	checkHeartbeatsLost(t, &failed, id, false)
+}
+
+func TestDeliveryWithLostHeartbeatsWithAttemptsLeftStoresJobFailedWithRetry(t *testing.T) {
+	t.Parallel()
+	w := newCutWorkerEnv(t, "echo", 5)
+	id := w.push(t)
+	d := receive(t, w.subscribe(t))
+
+	w.cut(t)
+	waitDone(t, d.Context())
+	w.proxy.restore()
+
+	if !errors.Is(context.Cause(d.Context()), client.ErrExpired) {
+		t.Fatalf("delivery ctx cause = %v, want ErrExpired", context.Cause(d.Context()))
+	}
+	var failed eventcorev1.JobFailed
+	w.waitEvent(t, "job.failed.echo", &failed)
+	checkHeartbeatsLost(t, &failed, id, true)
+}
+
+// checkHeartbeatsLost checks the JobFailed of a delivery of job id whose
+// heartbeats failed for longer than testAckWait.
+func checkHeartbeatsLost(t *testing.T, failed *eventcorev1.JobFailed, id string, willRetry bool) {
+	t.Helper()
+	const reason = "lost connection: heartbeats failed for longer than the ack wait"
+	if failed.GetJobId() != id || failed.GetAttempt() != 1 || failed.GetReason() != reason || failed.GetWillRetry() != willRetry {
+		t.Fatalf("JobFailed = %v, want job_id %s, attempt 1, reason %q, will_retry %v", failed, id, reason, willRetry)
+	}
+	if got := failed.GetDuration().AsDuration(); got < testAckWait {
+		t.Fatalf("JobFailed duration = %s, want at least the %s ack wait", got, testAckWait)
 	}
 }
 
