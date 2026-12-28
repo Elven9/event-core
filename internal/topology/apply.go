@@ -20,11 +20,12 @@ const (
 )
 
 // Apply runs Validate, then creates or updates every stream and then
-// every consumer of pools, the output of Pools. Only the fields defined here are compared, so values
-// the server fills in don't count as changes. Changes NATS can't apply
-// in place fail with ErrImmutableField before anything is written. With
-// dryRun it only computes the changes. Consumers of pools not listed,
-// and of older layouts, are left as they are.
+// every consumer of pools, the output of Pools. Only the fields defined
+// here are compared, so values the server fills in don't count as
+// changes. Changes NATS can't apply in place fail with ErrImmutableField
+// before anything is written. With dryRun it only computes the changes.
+// Consumers of pools not listed, and of older layouts, are left as they
+// are.
 func Apply(ctx context.Context, js jetstream.JetStream, pools []string, dryRun bool) ([]Change, error) {
 	if err := Validate(pools); err != nil {
 		return nil, err
