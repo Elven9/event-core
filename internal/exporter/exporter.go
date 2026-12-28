@@ -36,16 +36,18 @@ const unknownType = "unknown"
 
 // Values of the outcome label.
 const (
-	outcomeStarted   = "started"
-	outcomeCompleted = "completed"
-	outcomeRetry     = "retry"
-	outcomeFailed    = "failed"
+	outcomeStarted         = "started"
+	outcomeCompleted       = "completed"
+	outcomeReviewRequested = "review_requested"
+	outcomeRetry           = "retry"
+	outcomeFailed          = "failed"
 )
 
 var (
-	typeJobStarted   = fullName(&eventcorev1.JobStarted{})
-	typeJobCompleted = fullName(&eventcorev1.JobCompleted{})
-	typeJobFailed    = fullName(&eventcorev1.JobFailed{})
+	typeJobStarted         = fullName(&eventcorev1.JobStarted{})
+	typeJobCompleted       = fullName(&eventcorev1.JobCompleted{})
+	typeJobReviewRequested = fullName(&eventcorev1.JobReviewRequested{})
+	typeJobFailed          = fullName(&eventcorev1.JobFailed{})
 )
 
 func fullName(m proto.Message) string {
@@ -177,6 +179,11 @@ func (e *Exporter) Handle(m *nats.Msg) {
 		var ev eventcorev1.JobCompleted
 		if e.decode(m, meta, &ev) {
 			e.jobFinished(ev.GetKind(), outcomeCompleted, ev.GetDuration().AsDuration())
+		}
+	case typeJobReviewRequested:
+		var ev eventcorev1.JobReviewRequested
+		if e.decode(m, meta, &ev) {
+			e.jobFinished(ev.GetKind(), outcomeReviewRequested, ev.GetDuration().AsDuration())
 		}
 	case typeJobFailed:
 		var ev eventcorev1.JobFailed

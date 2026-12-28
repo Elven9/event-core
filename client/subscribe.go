@@ -52,8 +52,8 @@ type subscribeOptions struct {
 }
 
 // WithConcurrency sets the most deliveries that may be unfinished at
-// once, meaning handed over but without Done or Fail. Default 1, valid
-// 1..256.
+// once, meaning handed over but without Done, Fail or RequestReview.
+// Default 1, valid 1..256.
 func WithConcurrency(n int) SubscribeOption {
 	return func(o *subscribeOptions) { o.concurrency = n }
 }
@@ -66,8 +66,8 @@ func WithMaxRunTime(d time.Duration) SubscribeOption {
 }
 
 // WithShutdownGrace sets how long unfinished deliveries may still call
-// Done or Fail after Subscribe's ctx is canceled. Default 30s; it must
-// not be negative.
+// Done, Fail or RequestReview after Subscribe's ctx is canceled.
+// Default 30s; it must not be negative.
 func WithShutdownGrace(d time.Duration) SubscribeOption {
 	return func(o *subscribeOptions) { o.shutdownGrace = d }
 }
@@ -124,7 +124,8 @@ type subscription struct {
 
 // Subscribe receives jobs of the kind declared on T from the existing
 // consumer worker-<kind>; it never creates or changes consumers. Each
-// job is handed over as a Delivery, to be finished with Done or Fail.
+// job is handed over as a Delivery, to be finished with Done, Fail or
+// RequestReview.
 //
 // At most Concurrency deliveries are unfinished at once. The channel is
 // closed when ctx is canceled and pulling has stopped; unfinished
@@ -249,7 +250,8 @@ func (s *subscription) nakNow(msg jetstream.Msg, log *slog.Logger) {
 
 // handleSubscribeMsg decodes msg, announces the attempt and hands the
 // delivery over. It holds a slot on entry and releases it unless the
-// delivery was handed over (then Done or Fail releases it).
+// delivery was handed over (then Done, Fail or RequestReview releases
+// it).
 func handleSubscribeMsg[T proto.Message](s *subscription, msg jetstream.Msg, ch chan<- *Delivery[T], log *slog.Logger) {
 	var attempt uint32 = 1
 	if md, err := msg.Metadata(); err == nil {

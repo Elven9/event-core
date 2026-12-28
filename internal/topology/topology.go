@@ -72,7 +72,7 @@ func Streams() []jetstream.StreamConfig {
 		},
 		{
 			Name:       jobEventsStream,
-			Subjects:   []string{"job.started.>", "job.completed.>", "job.failed.>"},
+			Subjects:   []string{"job.started.>", "job.completed.>", "job.failed.>", "job.review_requested.>"},
 			Retention:  jetstream.LimitsPolicy,
 			Storage:    jetstream.FileStorage,
 			Replicas:   1,

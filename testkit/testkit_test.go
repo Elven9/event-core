@@ -123,6 +123,37 @@ func TestRestartKeepsURL(t *testing.T) {
 	connect(t, url)
 }
 
+func TestRunServerJobEventsStoresReviewRequested(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	js, err := jetstream.New(connect(t, srv.URL()))
+	if err != nil {
+		t.Fatalf("jetstream handle: %v", err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	ack, err := js.Publish(ctx, "job.review_requested.echo", []byte("review"))
+	if err != nil {
+		t.Fatalf("publish job.review_requested.echo: %v", err)
+	}
+
+	if ack.Stream != "JOB_EVENTS" {
+		t.Fatalf("stored in stream %q, want JOB_EVENTS", ack.Stream)
+	}
+	stream, err := js.Stream(ctx, "JOB_EVENTS")
+	if err != nil {
+		t.Fatalf("stream JOB_EVENTS: %v", err)
+	}
+	msg, err := stream.GetMsg(ctx, ack.Sequence)
+	if err != nil {
+		t.Fatalf("get message: %v", err)
+	}
+	if msg.Subject != "job.review_requested.echo" || string(msg.Data) != "review" {
+		t.Errorf("stored message = %s %q, want job.review_requested.echo %q", msg.Subject, msg.Data, "review")
+	}
+}
+
 func TestRunServerProvisionsStreamsAndConsumers(t *testing.T) {
 	t.Parallel()
 	srv := testkit.RunServer(t)

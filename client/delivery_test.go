@@ -274,6 +274,126 @@ func TestFailWithNilErrorReturnsErrNilErrorAndLeavesDeliveryUnfinished(t *testin
 	}
 }
 
+func TestRequestReviewRecordsJobReviewRequestedWithResultsAndAcks(t *testing.T) {
+	t.Parallel()
+	w := newWorkerEnv(t, testAckWait, 5)
+	id := w.push(t)
+	ch := w.subscribe(t, client.WithWorkerID("worker-a"))
+	d := receive(t, ch)
+	ref := &eventcorev1.ObjectRef{Bucket: "b", Key: "k"}
+
+	if err := d.RequestReview(ref); err != nil {
+		t.Fatalf("RequestReview() error = %v", err)
+	}
+
+	var review eventcorev1.JobReviewRequested
+	w.waitEvent(t, "job.review_requested.echo", &review)
+	if review.GetJobId() != id || review.GetKind() != "echo" || review.GetAttempt() != 1 || review.GetWorkerId() != "worker-a" || review.GetAttributes()["corr"] != "c-1" {
+		t.Fatalf("JobReviewRequested = %v, want job_id %s, kind echo, attempt 1, worker_id worker-a, corr=c-1", &review, id)
+	}
+	if rs := review.GetResults(); len(rs) != 1 || rs[0].GetBucket() != "b" || rs[0].GetKey() != "k" {
+		t.Fatalf("JobReviewRequested results = %v, want [b/k]", rs)
+	}
+	if review.GetDuration() == nil {
+		t.Fatal("JobReviewRequested duration unset")
+	}
+	w.waitJobsEmpty(t)
+	expectNoDelivery(t, ch, 2*testAckWait)
+}
+
+func TestRequestReviewOnFinishedDeliveryReturnsErrAlreadyFinished(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		first, second func(d *echoDelivery) error
+	}{
+		{"RequestReview after Done", done, requestReview},
+		{"RequestReview after Fail", failBoom, requestReview},
+		{"Done after RequestReview", requestReview, done},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorkerEnv(t, testAckWait, 5)
+			w.push(t)
+			d := receive(t, w.subscribe(t))
+			if err := tt.first(d); err != nil {
+				t.Fatalf("first call error = %v", err)
+			}
+
+			if err := tt.second(d); !errors.Is(err, client.ErrAlreadyFinished) {
+				t.Fatalf("second call error = %v, want ErrAlreadyFinished", err)
+			}
+		})
+	}
+}
+
+func TestRequestReviewAfterMaxRunTimeReturnsErrExpired(t *testing.T) {
+	t.Parallel()
+	w := newWorkerEnv(t, testAckWait, 5)
+	w.push(t)
+	d := receive(t, w.subscribe(t, client.WithMaxRunTime(300*time.Millisecond)))
+
+	waitDone(t, d.Context())
+
+	if err := d.RequestReview(); !errors.Is(err, client.ErrExpired) {
+		t.Fatalf("RequestReview() error = %v, want ErrExpired", err)
+	}
+}
+
+func TestCodeImplementationFailWithPlainErrorTerminatesJob(t *testing.T) {
+	t.Parallel()
+	srv := testkit.RunServer(t)
+	conn := connect(t, srv)
+	id, err := client.Push(ctxTimeout(t), conn, &eventcorev1.CodeImplementationJob{
+		WorkingDirectory: "/work",
+		PlanPath:         "/work/plan.md",
+	})
+	if err != nil {
+		t.Fatalf("Push() error = %v", err)
+	}
+	ch, err := client.Subscribe[*eventcorev1.CodeImplementationJob](t.Context(), conn, client.WithConcurrency(2))
+	if err != nil {
+		t.Fatalf("Subscribe() error = %v", err)
+	}
+	var d *client.Delivery[*eventcorev1.CodeImplementationJob]
+	select {
+	case d = <-ch:
+	case <-time.After(testTimeout):
+		t.Fatalf("no delivery after %s", testTimeout)
+	}
+
+	if err := d.Fail(errors.New("tests fail")); err != nil {
+		t.Fatalf("Fail() error = %v", err)
+	}
+
+	_, js := rawConn(t, srv)
+	jobs, err := js.Stream(ctxTimeout(t), "JOBS")
+	if err != nil {
+		t.Fatalf("get JOBS: %v", err)
+	}
+	events, err := js.Stream(ctxTimeout(t), "JOB_EVENTS")
+	if err != nil {
+		t.Fatalf("get JOB_EVENTS: %v", err)
+	}
+	w := &workerEnv{jobs: jobs, events: events}
+	var failed eventcorev1.JobFailed
+	w.waitEvent(t, "job.failed.code_implementation", &failed)
+	if failed.GetJobId() != id || failed.GetWillRetry() || failed.GetReason() != "tests fail" {
+		t.Fatalf("JobFailed = %v, want job_id %s, will_retry false, reason tests fail", &failed, id)
+	}
+	w.waitJobsEmpty(t)
+	select {
+	case again := <-ch:
+		t.Fatalf("got delivery of job %s attempt %d, want none", again.Job.ID, again.Job.Attempt)
+	case <-time.After(2 * testAckWait):
+	}
+}
+
+func done(d *echoDelivery) error          { return d.Done() }
+func requestReview(d *echoDelivery) error { return d.RequestReview() }
+func failBoom(d *echoDelivery) error      { return d.Fail(errors.New("boom")) }
+
 func TestRetryAndPermanentKeepTheCause(t *testing.T) {
 	t.Parallel()
 	cause := fmt.Errorf("wrapped: %w", context.Canceled)
